@@ -1,0 +1,11 @@
+{
+  "name": "DIMS Shop",
+  "short_name": "DIMS Shop",
+  "description": "Daedalus Inventory Management System — shop floor: find parts, pick kits, receive, team chat.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#eef1f4",
+  "theme_color": "#0b6e5e",
+  "icons": [{"src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}]
+}
