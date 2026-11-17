@@ -328,7 +328,7 @@ const LINK = /\{\{(part|project|production|order|vendor|location):([^|{}]+)\|([^
 async function pollChat(first) {
   const since = new Date(Math.max(0, chatCursor - 1)).toISOString();
   let rows;
-  try { rows = await api('GET', `/rest/v1/dims_chat?select=id,at,by_name,body&at=gt.${q(since)}&order=at.asc&limit=500`); }
+  try { rows = await api('GET', `/rest/v1/dims_chat?select=id,at,by_name,body&channel=eq.general&at=gt.${q(since)}&order=at.asc&limit=500`); }
   catch (e) { if (e.code === 404) return; throw e; }
   const known = new Set(chat.map(m => m.id)); let fresh = 0;
   for (const r of rows) { if (known.has(r.id)) continue; const at = Date.parse(r.at); chat.push({id: r.id, at, by: r.by_name, body: r.body});
