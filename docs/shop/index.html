@@ -268,12 +268,22 @@ function quality(p) { if (!p) return 'common'; if (p.isWeldment || p.isAssembly)
 function projectName(id) { const p = D.projects.get(id); return p ? p.name : ''; }
 function allocQty(p, pid) { const a = (p.projectAllocations || []).find(a => a.projectId === pid); return a ? num(a.qty) : 0; }
 function projectParts(pid) { return [...D.parts.values()].filter(p => allocQty(p, pid) > 0); }
-function kitNeeds(pid, units) {              // every BOM level: {partId: qty}
+function optionLines(pid, config) {         // parts the chosen options add per unit (same rules as DIMS desktop)
+  const pr = D.projects.get(pid), out = {}; if (!pr || !pr.options) return out;
+  for (const g of pr.options) { const ch = g.choices || []; if (!ch.length) continue;
+    let pick = (config && config[g.id]) || null;
+    if (!pick) pick = g.kind === 'any' ? ch.filter(c => c.default).map(c => c.id) : [(ch.find(c => c.default) || ch[0]).id];
+    if (g.kind !== 'any') pick = pick.slice(0, 1);
+    for (const c of ch) if (pick.includes(c.id)) for (const ln of c.lines || []) if (ln.partId && num(ln.qty) > 0) out[ln.partId] = (out[ln.partId] || 0) + num(ln.qty); }
+  return out;
+}
+function kitNeeds(pid, units, config) {      // every BOM level: {partId: qty}
   const on = projectParts(pid), inside = new Set(); on.forEach(p => (p.components || []).forEach(c => inside.add(c.partId)));
   const out = {};
   const add = (id, qty, depth) => { const p = part(id); if (!p || qty <= 0 || depth > 25) return;
     out[id] = (out[id] || 0) + qty; if (hasBom(p)) p.components.forEach(c => add(c.partId, qty * (num(c.qty) || 1), depth + 1)); };
   on.filter(p => !inside.has(p.id)).forEach(p => add(p.id, allocQty(p, pid) * units, 0));
+  for (const [id, q] of Object.entries(optionLines(pid, config))) add(id, q * units, 0);
   return out;
 }
 function kits() {                           // open production orders, then every project × 1
@@ -281,7 +291,7 @@ function kits() {                           // open production orders, then ever
   for (const o of D.prod.values()) {
     if (['Complete', 'Cancelled'].includes(o.status)) continue;
     const units = num(o.qty) || 1;
-    out.push({key: 'prod:' + o.id, pid: o.projectId, units, name: projectName(o.projectId) || 'Production order',
+    out.push({key: 'prod:' + o.id, pid: o.projectId, units, config: o.config || null, name: projectName(o.projectId) || 'Production order',
               sub: (o.poNumber ? 'PO ' + o.poNumber + ' · ' : '') + (o.status || 'Open') + (o.dueDate ? ' · due ' + o.dueDate : '')});
   }
   return out;
@@ -403,7 +413,7 @@ function viewKits() {
   const projs = [...D.projects.values()].filter(p => !p.archived).sort((a, b) => (a.order || 0) - (b.order || 0));
   return `<h1>Kits to pick</h1>
   <div class="hint">Every part the build needs, through every BOM level, sorted by bin. Picks are logged as usage for the kit.</div>
-  <h2>Production orders</h2><div class="list">${list.map(k => { const need = kitNeeds(k.pid, k.units), got = pickedFor(k.key);
+  <h2>Production orders</h2><div class="list">${list.map(k => { const need = kitNeeds(k.pid, k.units, k.config), got = pickedFor(k.key);
       const lines = Object.keys(need).filter(id => kitLine(part(id))), done = lines.filter(id => (got[id] || 0) >= need[id]).length;
       return `<button class="item" data-kit="${esc(k.key)}" style="flex-direction:column;align-items:stretch;gap:8px">
       <div class="row"><div class="grow"><div class="name">${esc(k.name)} × ${fmt(k.units)}</div><div class="hint">${esc(k.sub)}</div></div>
@@ -417,7 +427,7 @@ function viewKits() {
 }
 function kitLine(p) { return p && (p.type === 'fastener' || p.type === 'purchased' || (showMfg && p.type === 'manufactured' && !hasBom(p))); }
 function viewKit(k) {
-  const need = kitNeeds(k.pid, k.units), got = pickedFor(k.key);
+  const need = kitNeeds(k.pid, k.units, k.config), got = pickedFor(k.key);
   const ids = Object.keys(need).filter(id => kitLine(part(id)))
     .sort((a, b) => (locLabel(part(a).locationId) || 'zz').localeCompare(locLabel(part(b).locationId) || 'zz') || part(a).name.localeCompare(part(b).name));
   const done = ids.filter(id => (got[id] || 0) >= need[id]).length;
@@ -534,7 +544,7 @@ document.addEventListener('click', e => {
   if (d.recv) { const o = D.orders.get(d.recv), n = num(document.getElementById('rq-' + d.recv).value);
     run(t, async () => { await receiveOrder(o, n); toast(`Received ${fmt(n)}`); render(); }); return; }
   if (d.sharePart) { const p = part(d.sharePart); share.push(token('part', p.id, label(p))); tab = 'chat'; detail = null; unread = 0; render(); const m = document.getElementById('msg'); if (m) m.focus(); return; }
-  if ('shareKit' in d) { const k = detail.adhoc || kits().find(x => x.key === detail.id); const need = kitNeeds(k.pid, k.units), got = pickedFor(k.key);
+  if ('shareKit' in d) { const k = detail.adhoc || kits().find(x => x.key === detail.id); const need = kitNeeds(k.pid, k.units, k.config), got = pickedFor(k.key);
     const ids = Object.keys(need).filter(id => kitLine(part(id))), done = ids.filter(id => (got[id] || 0) >= need[id]).length;
     share.push(token('project', k.pid, `${k.name} ×${fmt(k.units)} kit ${done}/${ids.length} picked`)); tab = 'chat'; detail = null; render(); return; }
   if ('clearshare' in d) { share = []; render(); return; }
