@@ -1,0 +1,289 @@
+"""DIMS Mobile (docs/shop/index.html) end to end: the web app in a real browser against the real DIMS database
+(migrations, triggers, row-level security) through the test PostgREST / auth stand-in. Skipped without the test
+Postgres or Chromium."""
+import json
+import os
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+psycopg = pytest.importorskip("psycopg")
+pytest.importorskip("playwright.sync_api")
+
+from daedalus.inventory import model as M  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = ROOT / "docs" / "shop" / "index.html"
+MIGRATION = ROOT / "supabase" / "migrations" / "20261112000000_dims.sql"
+STUB = ROOT / "tests" / "supabase_stub.sql"
+ADMIN_DSN = os.environ.get("DIMS_TEST_PG", "host=/tmp/claude-0 port=54329 user=postgres dbname=postgres")
+try:
+    psycopg.connect(ADMIN_DSN, connect_timeout=2).close()
+except Exception:  # noqa: BLE001
+    pytest.skip("no test Postgres", allow_module_level=True)
+
+from pg_shim import ANON, Shim, ready_db  # noqa: E402
+
+ORIGIN = "http://dims.test"
+
+
+def sql(dsn, q, *a):
+    with psycopg.connect(dsn, autocommit=True) as con:
+        cur = con.execute(q, a)
+        return cur.fetchall() if cur.description else []
+
+
+@pytest.fixture(scope="module")
+def env(tmp_path_factory):
+    tmp = tmp_path_factory.mktemp("mobile")
+    dsn = ready_db(ADMIN_DSN, "dims_mobile_test", str(MIGRATION), str(STUB))
+    shim = Shim(dsn)
+    ids = {w: shim.add_user(f"{w}@shop.ca", "pw") for w in ("ankur", "mike", "floor", "view")}
+    with psycopg.connect(dsn, autocommit=True) as con:
+        con.execute("update dims_profiles set role = 'floor' where email = 'floor@shop.ca'")
+        con.execute("update dims_profiles set role = 'viewer' where email = 'view@shop.ca'")
+        con.execute("update dims_profiles set display_name = 'Ankur' where email = 'ankur@shop.ca'")
+        con.execute("update dims_profiles set display_name = 'Mike' where email = 'mike@shop.ca'")
+    from daedalus.inventory.supabase_rows import SupabaseRowStore
+    st = SupabaseRowStore(shim.url, ANON, cache=tmp / "seed.json")
+    st.sign_in("ankur@shop.ca", "pw")
+    st.inv.userName = "Ankur"
+    st.load()
+    inv = st.inv
+    inv.locations = [{"id": "L1", "rack": "A", "shelf": 1, "binPosition": 2, "name": "A-1-2"}]
+    inv.vendors = [{"id": "v1", "name": "Acme Fab", "contactName": "Pat Lee", "address": "12 Main St", "city": "Springfield",
+                    "province": "OR", "postalCode": "97477", "country": "USA", "leadTimeMinDays": 5, "leadTimeMaxDays": 10}]
+    plate = M.new_part(id="plate", name="BASE PLATE", partNumber="M10-0001", type="manufactured", weightLb=10)
+    weld = M.new_part(id="weld", name="FRAME WELDMENT", partNumber="C20-0001", type="manufactured", isWeldment=True,
+                      components=[{"partId": "plate", "qty": 2}, {"partId": "bolt", "qty": 4}])
+    bolt = M.new_part(id="bolt", name="1/2-13 HHCS", partNumber="F-0001", type="fastener", currentStock=0, reorderPoint=20,
+                      locationId="L1", suppliers=[{"name": "Acme Fab", "partNumber": "AF-77", "price": 0.5, "currency": "CAD"}])
+    cup = M.new_part(id="cup", name="VACUUM CUP", type="purchased", currentStock=0,
+                     suppliers=[{"name": "Acme Fab", "price": 12, "currency": "CAD"}])
+    inv.parts = [plate, weld, bolt, cup]
+    pid = inv.find_or_create_project("Cart")
+    inv.set_allocation(weld, pid, 1)
+    inv.set_allocation(cup, pid, 4)
+    inv.productionOrders = [{"id": "po1", "projectId": pid, "qty": 2, "status": "Not Started", "dueDate": "2026-12-01",
+                             "events": []}]
+    inv.partOrders = [{"id": "o1", "partId": "cup", "qty": 10, "status": "Ordered", "vendorName": "Acme Fab",
+                       "poNumber": "WC-0003", "orderDate": "2026-11-01", "expectedDate": "2026-11-10"}]
+    inv.syncMeta = {"po": {"companyName": "Widget Co", "address": "1 Way\nTown ST 00000", "poPrefix": "WC-",
+                           "nextPo": 7, "currency": "CAD", "footer": "Tax # 123"}}
+    st.save()
+    st.inv.record("bolt", "receiving", 30, "start")              # stock via a transaction: the trigger moves it
+    st.save()
+    yield shim, dsn, ids, pid
+    shim.stop()
+
+
+@pytest.fixture(scope="module")
+def browser():
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        try:
+            b = p.chromium.launch()
+        except Exception:  # noqa: BLE001
+            pytest.skip("no Chromium")
+        yield b
+        b.close()
+
+
+def open_app(browser, env, who):
+    shim = env[0]
+    ctx = browser.new_context(viewport={"width": 390, "height": 844})
+    page = ctx.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    html = APP.read_text()
+
+    def handle(route):
+        req = route.request
+        path = req.url[len(ORIGIN):]
+        if path in ("/", "/index.html") or path.startswith("/?"):
+            return route.fulfill(status=200, content_type="text/html", body=html)
+        if not (path.startswith("/rest/") or path.startswith("/auth/")):
+            return route.fulfill(status=404, body="")
+        r = urllib.request.Request(shim.url + path, data=req.post_data_buffer if req.method != "GET" else None,
+                                   method=req.method, headers={k: v for k, v in req.headers.items()
+                                                               if k.lower() in ("apikey", "authorization", "content-type",
+                                                                                "prefer", "accept")})
+        try:
+            with urllib.request.urlopen(r) as resp:
+                body, code = resp.read(), resp.status
+        except urllib.error.HTTPError as e:
+            body, code = e.read(), e.code
+        route.fulfill(status=code, content_type="application/json", body=body)
+    page.route(ORIGIN + "/**", handle)
+    page.route("https://fonts.googleapis.com/**", lambda r: r.fulfill(status=200, body=""))
+    page.add_init_script(f"localStorage.setItem('dims-shop:server', JSON.stringify({{url: '{ORIGIN}', key: '{ANON}'}}));"
+                         "window.print = () => { window.__printed = (window.__printed || 0) + 1; "
+                         "window.__printHTML = document.getElementById('print').innerHTML; };")
+    page.goto(ORIGIN + "/")
+    page.fill("#email", f"{who}@shop.ca")
+    page.fill("#pw", "pw")
+    page.click("#signin button.primary")
+    try:
+        page.wait_for_selector("nav.tabs:not([hidden])", timeout=8000)
+    except Exception:
+        raise AssertionError(page.inner_text("body")[:600] + " | " + str(errors))
+    return ctx, page, errors
+
+
+SHOTS = os.environ.get("DIMS_SHOTS")                       # a folder: save screenshots of each screen there
+
+
+def shot(page, name):
+    if SHOTS:
+        page.screenshot(path=os.path.join(SHOTS, name + ".png"), full_page=True)
+
+
+def stock(dsn, pid):
+    return float(sql(dsn, "select data->>'currentStock' from dims_records where collection='parts' and id=%s", pid)[0][0])
+
+
+def test_admin_end_to_end(env, browser):
+    shim, dsn, ids, pid = env
+    ctx, page, errors = open_app(browser, env, "ankur")
+    # home
+    assert page.locator(".kpi").count() == 4 and "Hi Ankur" in page.inner_text("main")
+    shot(page, "1-home")
+    # find a part by vendor barcode → part page
+    page.evaluate("window.__dims.onCode('AF-77')")
+    page.wait_for_selector("text=Count: set on hand to this")
+    assert "1/2-13 HHCS" in page.inner_text("main") and "FRAME WELDMENT" in page.inner_text("main")   # used in
+    assert "(in BOM)" in page.inner_text("main")                                   # on Cart through the weldment
+    shot(page, "2-part")
+    page.fill("#mq", "3")
+    page.click("button[data-move='usage']")
+    page.wait_for_selector("text=Used 3")
+    assert stock(dsn, "bolt") == 27
+    page.fill("#mq", "25")
+    page.click("button[data-move='count']")
+    page.wait_for_selector("text=Counted 25")
+    assert stock(dsn, "bolt") == 25
+    # edit the profile
+    page.click("button[data-go='edit:bolt']")
+    page.fill("#e-rp", "40")
+    page.select_option("#e-loc", "L1")
+    page.click("#editpart .primary")
+    page.wait_for_selector("text=Count: set on hand to this")                     # back on the part
+    data = sql(dsn, "select data from dims_records where id='bolt'")[0][0]
+    assert data["reorderPoint"] == 40 and data["locationId"] == "L1" and data["currentStock"] == 25
+    # build: status + kit pick
+    page.click("nav button[data-tab='build']")
+    page.click("button[data-go='prod:po1']")
+    page.click("button[data-status='In Fab']")
+    page.wait_for_selector("text=Status: In Fab")
+    shot(page, "3-production")
+    o = sql(dsn, "select data from dims_records where id='po1'")[0][0]
+    assert o["status"] == "In Fab" and o["events"][-1]["what"] == "Status: In Fab"
+    page.click("button[data-go='kit:po1']")
+    page.wait_for_selector("text=lines picked")
+    shot(page, "4-kit")
+    page.click("button[data-pick='bolt']")                                         # 2 units × weldment × 4 bolts = 8
+    page.wait_for_selector("text=Picked 8")
+    tx = sql(dsn, "select data from dims_records where collection='transactions' and data->>'note' like '%%[kit prod:po1]%%'")
+    assert len(tx) == 1 and tx[0][0]["qty"] == 8 and stock(dsn, "bolt") == 17
+    # project: weldment tree
+    page.click("nav button[data-tab='build']")
+    page.click("button[data-seg='build:projects']")
+    page.click(f"button[data-go='project:{pid}']")
+    page.click("details summary .caret")
+    assert "BASE PLATE" in page.inner_text("main") and "VACUUM CUP" in page.inner_text("main")
+    shot(page, "5-project")
+    # buy: reorder → PO → PDF + marked as ordered
+    page.click("nav button[data-tab='buy']")
+    assert "Acme Fab" in page.inner_text("main")
+    shot(page, "6-reorder")
+    page.click("button[data-po-vendor='Acme Fab']")
+    shot(page, "7-po")
+    assert page.input_value("#po-n") == "WC-0007"
+    assert "Springfield, OR 97477" in page.input_value("#po-vb")
+    page.click("button[data-act='po-save']")
+    page.wait_for_selector("text=parts marked as ordered")
+    assert page.evaluate("window.__printed") == 1
+    doc = page.evaluate("window.__printHTML")
+    if SHOTS:
+        page.evaluate("document.getElementById('print').innerHTML = window.__printHTML")
+        page.emulate_media(media="print")
+        page.pdf(path=os.path.join(SHOTS, "po.pdf"), format="Letter")
+        page.emulate_media(media="screen")
+        page.evaluate("document.getElementById('print').innerHTML = ''")
+    assert "Purchase Order" in doc and "WC-0007" in doc and "Widget Co" in doc and "AF-77" in doc and "Tax # 123" in doc
+    rows = sql(dsn, "select data from dims_records where collection='part-orders' and data->>'poNumber'='WC-0007'")
+    assert {r[0]["partId"] for r in rows} >= {"bolt"} and all(r[0]["status"] == "Ordered" for r in rows)
+    assert rows[0][0]["expectedDate"]                                              # from the vendor's lead time
+    meta = sql(dsn, "select value from dims_settings where key='sync-meta'")[0][0]
+    assert meta["po"]["nextPo"] == 8 and meta["po"]["companyName"] == "Widget Co"
+    # receive the older order
+    page.click("button[data-seg='buy:orders']")
+    page.fill("#rq-o1", "6")
+    page.click("button[data-recv='o1']")
+    page.wait_for_selector("text=Received 6")
+    o1 = sql(dsn, "select data from dims_records where id='o1'")[0][0]
+    assert o1["status"] == "Received" and o1["receivedQty"] == 6 and stock(dsn, "cup") == 6
+    # chat: team room, then a DM
+    page.click("nav button[data-tab='chat']")
+    page.fill("#msg", "hello team")
+    page.click("#send button")
+    page.wait_for_selector(".msg.me >> text=hello team")
+    page.click("button[data-act='newchat']")
+    page.check(f".ns-p[value='{ids['mike']}']")
+    page.click("button[data-act='ns-go']")
+    try:
+        page.wait_for_selector("button[aria-pressed='true'] >> text=@ Mike", timeout=5000)
+    except Exception:
+        raise AssertionError(page.inner_text("#toast") + " | " + page.inner_text("body")[:300] + str(errors))
+    page.fill("#msg", "private to mike")
+    page.click("#send button")
+    page.wait_for_selector(".msg.me >> text=private to mike")
+    shot(page, "8-chat")
+    rows = sql(dsn, "select channel, body from dims_chat order by at")
+    assert rows[0] == ("general", "hello team") and rows[1][0].startswith("dm-") and rows[1][1] == "private to mike"
+    from daedalus.inventory.chat import dm_id
+    assert rows[1][0] == dm_id(ids["ankur"], ids["mike"])                         # the same room as the desktop
+    # activity: updates from the audit trail
+    page.click("#menu")
+    page.click("button[data-act='closesheet:activity']")
+    page.click("button[data-seg='act:updates']")
+    page.wait_for_selector("text=reorderPoint")
+    assert not errors, errors
+    ctx.close()
+
+
+def test_floor_and_viewer_see_what_they_can_do(env, browser):
+    _shim, dsn, _ids, _pid = env
+    ctx, page, errors = open_app(browser, env, "floor")
+    page.evaluate("window.__dims.onCode('F-0001')")
+    page.wait_for_selector("button[data-move='usage']")
+    assert page.locator("button[data-go='edit:bolt']").count() == 0                # floor: stock moves only
+    before = stock(dsn, "bolt")
+    page.fill("#mq", "1")
+    page.click("button[data-move='usage']")
+    page.wait_for_selector("text=Used 1")
+    assert stock(dsn, "bolt") == before - 1
+    page.click("nav button[data-tab='buy']")
+    page.click("button[data-seg='buy:orders']")
+    assert page.locator("button[data-recv]").count() == 0
+    assert not errors, errors
+    ctx.close()
+    ctx, page, errors = open_app(browser, env, "view")
+    page.evaluate("window.__dims.onCode('F-0001')")
+    page.wait_for_selector("text=Share in chat")
+    assert page.locator("button[data-move]").count() == 0                           # viewer: read only
+    page.fill("#email", "x") if page.locator("#email").count() else None
+    assert not errors, errors
+    ctx.close()
+
+
+def test_scan_codes_and_labels(env, browser):
+    ctx, page, errors = open_app(browser, env, "ankur")
+    assert page.evaluate("window.__dims.findByCode('dims:part:weld').map(p => p.id)") == ["weld"]
+    assert page.evaluate("window.__dims.findByCode('c20-0001').map(p => p.id)") == ["weld"]
+    assert page.evaluate("window.__dims.findByCode('nothing').length") == 0
+    page.evaluate("window.__dims.onCode('zzz-unknown')")
+    assert page.input_value("#q") == "zzz-unknown"
+    assert not errors, errors
+    ctx.close()

@@ -1,7 +1,7 @@
 {
-  "name": "DIMS Shop",
-  "short_name": "DIMS Shop",
-  "description": "Daedalus Inventory Management System — shop floor: find parts, pick kits, receive, team chat.",
+  "name": "DIMS Mobile",
+  "short_name": "DIMS",
+  "description": "Daedalus Inventory Management System on your phone: parts, stock moves, kits, production, buying, purchase orders and team chat.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

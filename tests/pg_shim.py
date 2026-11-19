@@ -86,6 +86,8 @@ class Shim:
                     return self._send(404, {"code": "PGRST205", "message": str(e).splitlines()[0]})
                 except psycopg.errors.RaiseException as e:
                     return self._send(400, {"code": "P0001", "message": str(e).splitlines()[0]})
+                except psycopg.Error as e:                       # anything else the database refused
+                    return self._send(400, {"code": getattr(e, "sqlstate", "") or "", "message": str(e).splitlines()[0]})
 
             def _auth(self, u):
                 q = urllib.parse.parse_qs(u.query)
@@ -202,10 +204,13 @@ class Shim:
             cur = con.cursor(row_factory=psycopg.rows.dict_row)
             for r in recs:
                 cols = list(r)
-                vals = [Jsonb(r[c]) if isinstance(r[c], (dict, list)) or c in ("data", "value") else r[c] for c in cols]
+                arrays = {c for c in cols if c not in ("data", "value") and isinstance(r[c], list)
+                          and all(not isinstance(x, (dict, list)) for x in r[c])}   # uuid[] / text[] columns
+                vals = [r[c] if c in arrays else Jsonb(r[c]) if isinstance(r[c], (dict, list)) or c in ("data", "value")
+                        else r[c] for c in cols]
                 stmt = sql.SQL("insert into {} ({}) values ({})").format(
                     table, sql.SQL(", ").join(sql.Identifier(c) for c in cols),
-                    sql.SQL(", ").join(sql.Placeholder() * len(cols)))
+                    sql.SQL(", ").join(sql.SQL("%s::uuid[]") if c == "members" else sql.Placeholder() for c in cols))
                 if ignore:
                     stmt += sql.SQL(" on conflict do nothing")
                 stmt += sql.SQL(" returning *")

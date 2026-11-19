@@ -5,13 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b6e5e">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>DIMS Shop</title>
+<meta name="apple-mobile-web-app-title" content="DIMS">
+<title>DIMS Mobile</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
 <style>
-/* Layout: one-column phone app — sticky header, scrolling view, fixed bottom tab bar; widens to a centred 560px column on desktop. */
+/* Layout: one-column phone app — sticky header, scrolling view, fixed bottom tab bar; a centred 620px column on
+   tablets / desktop. Same team server, roles and data as DIMS in Daedalus. */
 :root {
   --bg: #eef1f4; --panel: #ffffff; --line: #d5dbe2; --fg: #16202b; --muted: #5d6b79;
   --accent: #0b6e5e; --accent-ink: #ffffff; --accent-soft: #dcefeb;
@@ -19,7 +22,7 @@
   --q-common: #3a3a3a; --q-uncommon: #1a8f00; --q-rare: #0b5bc4; --q-epic: #7d2bc9; --q-legendary: #c25e00; --q-artifact: #a0812b;
   --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
-  --r: 10px;
+  --r: 10px; --col: 620px;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #0f151b; --panel: #172029; --line: #26323e; --fg: #e6ecf1; --muted: #93a1ae;
@@ -34,37 +37,43 @@
   --q-common: #e6e6e6; --q-uncommon: #4fe03a; --q-rare: #5aa9ff; --q-epic: #c08cff; --q-legendary: #ff9a33; --q-artifact: #e6cc80;
   color-scheme: dark; }
 html, body { height: 100%; }
-body { background: var(--bg); color: var(--fg); font: 15px/1.45 var(--sans); }
+body { background: var(--bg); color: var(--fg); font: 15px/1.45 var(--sans); margin: 0; }
 * { box-sizing: border-box; }
-button, input, select { font: inherit; color: inherit; }
+[hidden] { display: none !important; }
+button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.app { max-width: 560px; margin: 0 auto; min-height: 100%; display: flex; flex-direction: column; }
+.app { max-width: var(--col); margin: 0 auto; min-height: 100%; display: flex; flex-direction: column; }
 body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--panel); }
 header { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--panel); border-bottom: 1px solid var(--line);
   padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
   display: flex; align-items: center; gap: 10px; }
 .brand { font-weight: 700; letter-spacing: .02em; }
 .brand small { display: block; font-weight: 500; color: var(--muted); font-size: 12px; letter-spacing: 0; }
-.who { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
-.who select { border: 1px solid var(--line); border-radius: 8px; background: var(--bg); padding: 4px 6px; }
-.demo { font-size: 12.5px; color: var(--warn); background: var(--warn-soft); border-bottom: 1px solid var(--line);
+.who { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); min-width: 0; }
+.who span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who button, .iconbtn { border: 1px solid var(--line); border-radius: 8px; background: var(--bg); padding: 4px 8px; font-size: 13px; }
+.iconbtn { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; min-height: 34px; }
+.iconbtn svg { width: 20px; height: 20px; }
+.banner { font-size: 12.5px; color: var(--warn); background: var(--warn-soft); border-bottom: 1px solid var(--line);
   padding-block: 6px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
-main { flex: 1; padding-block: 14px 96px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+.banner.err { color: var(--bad); background: var(--bad-soft); }
+main { flex: 1; padding-block: 14px 100px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
   display: flex; flex-direction: column; gap: 12px; }
 nav.tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; background: var(--panel); border-top: 1px solid var(--line);
   padding-bottom: env(safe-area-inset-bottom, 0px); padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
-nav.tabs .in { max-width: 560px; margin: 0 auto; display: grid; grid-template-columns: repeat(4, 1fr); }
-nav.tabs button { background: none; border: 0; padding: 9px 4px 10px; display: flex; flex-direction: column; align-items: center; gap: 3px;
-  font-size: 12px; font-weight: 600; color: var(--muted); position: relative; }
+nav.tabs .in { max-width: var(--col); margin: 0 auto; display: grid; grid-template-columns: repeat(5, 1fr); }
+nav.tabs button { background: none; border: 0; padding: 9px 2px 10px; display: flex; flex-direction: column; align-items: center; gap: 3px;
+  font-size: 11.5px; font-weight: 600; color: var(--muted); position: relative; }
 nav.tabs button svg { width: 22px; height: 22px; }
 nav.tabs button[aria-current="page"] { color: var(--accent); }
-nav.tabs .badge { position: absolute; top: 4px; left: calc(50% + 8px); min-width: 18px; height: 18px; border-radius: 9px; background: var(--bad);
+.badge { position: absolute; top: 4px; left: calc(50% + 7px); min-width: 18px; height: 18px; border-radius: 9px; background: var(--bad);
   color: #fff; font-size: 11px; line-height: 18px; padding: 0 5px; }
 h1 { font-size: 20px; margin: 2px 0 0; text-wrap: balance; }
-h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 8px 0 -4px; font-weight: 600; }
+h2 { font-size: 12.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 8px 0 -4px; font-weight: 600; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px; }
 .row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.wrap { flex-wrap: wrap; }
 .grow { flex: 1; min-width: 0; }
 .mono { font-family: var(--mono); font-size: 13px; }
 .muted { color: var(--muted); }
@@ -74,34 +83,60 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: v
 .chip { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
 .chip.good { color: var(--good); background: var(--good-soft); } .chip.warn { color: var(--warn); background: var(--warn-soft); }
 .chip.bad { color: var(--bad); background: var(--bad-soft); } .chip.info { color: var(--accent); background: var(--accent-soft); }
+.chip.plain { color: var(--muted); background: var(--bg); border: 1px solid var(--line); }
 .search { display: flex; gap: 8px; }
-.search input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); padding: 11px 12px; font-size: 16px; }
+.search input, .field input, .field select, .field textarea, select.sel, input.inp {
+  flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); padding: 10px 12px; font-size: 16px; }
 .btn { border: 1px solid var(--line); background: var(--panel); border-radius: 9px; padding: 9px 13px; font-weight: 600; min-height: 42px; }
 .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.btn.danger { color: var(--bad); border-color: var(--bad); }
 .btn.small { min-height: 34px; padding: 5px 10px; font-size: 13.5px; }
-.btn.ghost { background: transparent; }
+.btn.block { width: 100%; }
+.btn:disabled { opacity: .55; cursor: default; }
 .list { display: flex; flex-direction: column; gap: 8px; }
 .item { width: 100%; text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 11px 13px; display: flex; gap: 12px; align-items: center; }
 .item .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.stock { text-align: right; font-variant-numeric: tabular-nums; }
+.stock { text-align: right; font-variant-numeric: tabular-nums; flex: none; }
 .stock b { display: block; font-size: 18px; line-height: 1.1; }
 .stock span { font-size: 11.5px; color: var(--muted); }
 .low b { color: var(--bad); }
 .bar { height: 8px; background: var(--bg); border-radius: 4px; overflow: hidden; border: 1px solid var(--line); }
 .bar i { display: block; height: 100%; background: var(--accent); }
-.kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 14px; }
-.kv dt { color: var(--muted); } .kv dd { margin: 0; min-width: 0; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 14px; margin: 10px 0 0; }
+.kv dt { color: var(--muted); } .kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .qty { display: flex; align-items: center; gap: 6px; }
 .qty button { width: 40px; height: 40px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg); font-size: 20px; font-weight: 600; }
-.qty input { width: 76px; text-align: center; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); padding: 8px; font-size: 17px; font-variant-numeric: tabular-nums; }
-.kitline { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; padding: 11px 0; border-top: 1px solid var(--line); }
-.kitline:first-child { border-top: 0; }
-.kitline .acts { grid-column: 1 / -1; display: flex; gap: 6px; flex-wrap: wrap; }
-.kitline.done .name { color: var(--muted); text-decoration: line-through; }
-.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
-.seg button { border: 0; background: var(--panel); padding: 6px 11px; font-weight: 600; font-size: 13.5px; min-height: 34px; }
+.qty input { width: 80px; text-align: center; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); padding: 8px; font-size: 17px; font-variant-numeric: tabular-nums; }
+.line { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; padding: 11px 0; border-top: 1px solid var(--line); }
+.line:first-child { border-top: 0; padding-top: 2px; }
+.line .acts { grid-column: 1 / -1; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.line.done .name { color: var(--muted); text-decoration: line-through; }
+.seg { display: flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--panel); }
+.seg button { flex: 1; border: 0; background: transparent; padding: 7px 8px; font-weight: 600; font-size: 13.5px; min-height: 36px; }
 .seg button + button { border-left: 1px solid var(--line); }
 .seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+.chips button { border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 5px 11px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.chips button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.kpis { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.kpi { text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 11px 13px; }
+.kpi b { display: block; font-size: 24px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.kpi span { font-size: 12.5px; color: var(--muted); }
+.kpi.bad b { color: var(--bad); } .kpi.warn b { color: var(--warn); }
+.quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.quick button { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 4px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12.5px; font-weight: 600; }
+.quick svg { width: 24px; height: 24px; color: var(--accent); }
+.tree details { border-top: 1px solid var(--line); }
+.tree details:first-child { border-top: 0; }
+.tree summary { list-style: none; padding: 9px 0; display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.tree summary::-webkit-details-marker { display: none; }
+.tree summary .caret { width: 14px; color: var(--muted); transition: transform .15s; flex: none; }
+.tree details[open] > summary .caret { transform: rotate(90deg); }
+.tree .kids { padding-left: 18px; border-left: 2px solid var(--line); margin-left: 6px; margin-bottom: 6px; }
+.tree .leaf { padding: 8px 0; display: flex; gap: 8px; align-items: center; border-top: 1px solid var(--line); }
+.tree .kids .leaf:first-child { border-top: 0; }
+.ev { font-size: 13px; color: var(--muted); padding: 5px 0; border-top: 1px dashed var(--line); }
+.ev:first-child { border-top: 0; }
 .chat { display: flex; flex-direction: column; gap: 10px; }
 .msg { display: flex; flex-direction: column; gap: 2px; max-width: 88%; }
 .msg.me { align-self: flex-end; align-items: flex-end; }
@@ -109,53 +144,96 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: v
 .msg.me .bub { background: var(--accent-soft); border-color: transparent; }
 .msg .meta { font-size: 11.5px; color: var(--muted); }
 .link { font-weight: 600; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; }
-span.link { display: inline; }
-.who label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .link.q-common { color: var(--q-common); } .link.q-uncommon { color: var(--q-uncommon); } .link.q-rare { color: var(--q-rare); }
 .link.q-epic { color: var(--q-epic); } .link.q-legendary { color: var(--q-legendary); } .link.q-artifact { color: var(--q-artifact); }
 .composer { position: fixed; left: 0; right: 0; bottom: calc(62px + env(safe-area-inset-bottom, 0px)); z-index: 5; background: var(--panel); border-top: 1px solid var(--line);
   padding-block: 8px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
-.composer .in { max-width: 528px; margin: 0 auto; display: flex; flex-direction: column; gap: 6px; }
-.composer .att { display: flex; gap: 6px; flex-wrap: wrap; }
-.composer .att span { font-size: 12.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
-.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(76px + env(safe-area-inset-bottom, 0px)); z-index: 20;
+.composer .in { max-width: calc(var(--col) - 32px); margin: 0 auto; display: flex; flex-direction: column; gap: 6px; }
+.att { display: flex; gap: 6px; flex-wrap: wrap; }
+.att span { font-size: 12.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(76px + env(safe-area-inset-bottom, 0px)); z-index: 40;
   background: var(--fg); color: var(--bg); border-radius: 999px; padding: 9px 16px; font-weight: 600; font-size: 14px; max-width: calc(100% - 32px); text-align: center; }
 .back { background: none; border: 0; color: var(--accent); font-weight: 600; padding: 4px 0; align-self: flex-start; }
 .empty { text-align: center; color: var(--muted); padding: 24px 8px; }
 .hint { font-size: 12.5px; color: var(--muted); }
-.sub { display: grid; gap: 6px; margin-top: 6px; }
-.sub select { border: 1px solid var(--line); border-radius: 9px; background: var(--panel); padding: 8px; }
-@media (prefers-reduced-motion: no-preference) { .toast { animation: rise .18s ease-out; } @keyframes rise { from { opacity: 0; transform: translate(-50%, 8px); } } }
-</style>
-<style>
-:root { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
-body { margin: 0; }
-[hidden] { display: none !important; }
+.field { display: grid; gap: 4px; }
+.field label { font-size: 12.5px; color: var(--muted); font-weight: 600; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.toggle { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.sheet { position: fixed; inset: 0; z-index: 30; background: rgb(0 0 0 / .45); display: flex; align-items: flex-end; justify-content: center; }
+.sheet .in { background: var(--bg); width: 100%; max-width: var(--col); max-height: 88vh; overflow: auto; border-radius: 16px 16px 0 0;
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 12px; }
+.scan { position: fixed; inset: 0; z-index: 35; background: #000; display: flex; flex-direction: column; }
+.scan video { flex: 1; width: 100%; object-fit: cover; }
+.scan .bar2 { display: flex; gap: 8px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px)); background: #000; color: #fff; align-items: center; }
+.scan .frame { position: absolute; left: 12%; right: 12%; top: 30%; height: 28%; border: 3px solid rgb(255 255 255 / .85); border-radius: 14px; pointer-events: none; }
 .signin { max-width: 420px; margin: 8vh auto 0; display: flex; flex-direction: column; gap: 12px; }
 .signin input { border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); padding: 12px; font-size: 16px; }
 .signin .err { color: var(--bad); font-weight: 600; }
-.demo.err { color: var(--bad); background: var(--bad-soft); }
-details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
-.toggle { display: flex; align-items: center; gap: 8px; font-size: 14px; }
-.who button { border: 1px solid var(--line); border-radius: 8px; background: var(--bg); padding: 4px 8px; font-size: 13px; }
+details.more summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.sub { display: grid; gap: 6px; margin-top: 6px; }
+table.po { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+table.po td, table.po th { padding: 6px 4px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+table.po td.n, table.po th.n { text-align: right; font-variant-numeric: tabular-nums; }
+#print { display: none; }
+@media print {
+  body > *:not(#print) { display: none !important; }
+  body::before { display: none; }
+  #print { display: block !important; color: #000; background: #fff; font: 9pt/1.3 "Times New Roman", serif; }
+  @page { size: letter; margin: 0.5in; }
+}
+.pdoc { width: 100%; }
+.pdoc .top { display: flex; justify-content: space-between; align-items: flex-start; }
+.pdoc .co { font-size: 9pt; }
+.pdoc .co img { max-height: 30pt; max-width: 120pt; display: block; margin-bottom: 4pt; }
+.pdoc .title { font: 700 19pt Helvetica, Arial, sans-serif; text-align: right; }
+.pdoc table { border-collapse: collapse; width: 100%; }
+.pdoc .box td, .pdoc .box th { border: 0.8pt solid #000; padding: 4pt 6pt; }
+.pdoc .box th { font: 400 8.5pt Helvetica, Arial, sans-serif; text-align: center; }
+.pdoc .vs { display: flex; gap: 32pt; margin: 14pt 0; }
+.pdoc .vs > div { flex: 1; border: 0.8pt solid #000; min-height: 100pt; }
+.pdoc .vs h4 { margin: 0; font: 400 8.5pt Helvetica, Arial, sans-serif; border-bottom: 0.8pt solid #000; padding: 5pt 10pt; }
+.pdoc .vs pre { margin: 0; padding: 5pt; font: 8.5pt "Times New Roman", serif; white-space: pre-wrap; }
+.pdoc .items th { background: #e6e6e6; font: 400 8.5pt Helvetica, Arial, sans-serif; border: 0.8pt solid #000; padding: 5pt; }
+.pdoc .items td { border-left: 0.8pt solid #000; border-right: 0.8pt solid #000; padding: 4pt; vertical-align: top; }
+.pdoc .items tr.gap td { background: #e6e6e6; height: 6pt; padding: 0; }
+.pdoc .items tr:last-child td { border-bottom: 0.8pt solid #000; }
+.pdoc .r { text-align: right; }
+.pdoc .tot { margin-left: auto; width: 200pt; border: 0.8pt solid #000; padding: 8pt 10pt; display: flex; justify-content: space-between; margin-top: -0.8pt; }
+.pdoc .tot b { font: 700 14pt Helvetica, Arial, sans-serif; }
+.pdoc .foot { border: 0.8pt solid #000; border-radius: 6pt; padding: 6pt; margin-top: 4pt; white-space: pre-wrap; }
+.label { display: flex; gap: 12pt; align-items: center; padding: 8pt; border: 0.8pt dashed #000; width: 3.5in; margin-bottom: 8pt; font-family: Helvetica, Arial, sans-serif; }
+.label svg { width: 1in; height: 1in; flex: none; }
+.label b { font-size: 12pt; display: block; } .label span { font-size: 9pt; display: block; }
+@media (prefers-reduced-motion: no-preference) { .toast { animation: rise .18s ease-out; } @keyframes rise { from { opacity: 0; transform: translate(-50%, 8px); } } }
 </style>
 </head>
 <body>
-<div class="app">
+<div class="app" id="appbox">
   <header>
-    <div class="brand">DIMS Shop<small id="hdr-sub">Floor app</small></div>
-    <div class="who" id="who" hidden><span id="me"></span><button id="signout">Sign out</button></div>
+    <button class="back" id="hback" hidden aria-label="Back" style="padding:0 4px 0 0;font-size:22px;line-height:1">‹</button>
+    <div class="brand">DIMS<small id="hdr-sub">Mobile</small></div>
+    <div class="who" id="who" hidden><span id="me"></span>
+      <button class="iconbtn" id="scanbtn" aria-label="Scan a barcode or QR code" title="Scan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10"/></svg></button>
+      <button id="menu" aria-label="Menu">⋯</button></div>
   </header>
-  <div class="demo" id="banner" hidden></div>
+  <div class="banner" id="banner" hidden></div>
   <main id="view" aria-live="polite"></main>
 </div>
 <nav class="tabs" aria-label="Sections" id="nav" hidden><div class="in" id="tabs"></div></nav>
 <div id="toast" class="toast" hidden></div>
+<div id="sheet" class="sheet" hidden></div>
+<div id="scan" class="scan" hidden><video id="video" playsinline muted></video><div class="frame"></div>
+  <div class="bar2"><div class="grow" id="scanmsg">Point the camera at a part label, barcode or QR code</div><button class="btn small" id="scanclose">Close</button></div></div>
+<div id="print"></div>
 
 <script>
 (() => {
 "use strict";
-// ---------------------------------------------------------------- server (the team's DIMS server; change under "Server")
+// =====================================================================================================================
+// DIMS Mobile — the Daedalus Inventory Management System on a phone or tablet. Same team server, accounts, roles
+// (viewer · floor · editor · admin), audit trail and chat as DIMS in Daedalus; the server enforces the roles.
+// =====================================================================================================================
 const DEFAULT = {url: 'https://usgwlvkwuijciekqihoy.supabase.co', key: 'sb_publishable_UFBIxZ9pEfJESA-EeoVbrA_HQRhSPCC'};
 const LS = {
   get(k, d) { try { const v = localStorage.getItem('dims-shop:' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
@@ -165,8 +243,8 @@ const LS = {
 let CFG = LS.get('server', DEFAULT);
 let SES = LS.get('session', null);          // {access_token, refresh_token, expires_at, user:{id,email}}
 
+// ---------------------------------------------------------------------------------------------- server
 class ApiError extends Error { constructor(msg, code) { super(msg); this.code = code; } }
-
 async function raw(method, path, body, headers = {}, auth = true) {
   const h = {apikey: CFG.key, 'Content-Type': 'application/json', Accept: 'application/json', ...headers};
   if (auth && SES) h.Authorization = 'Bearer ' + SES.access_token;
@@ -177,11 +255,16 @@ async function raw(method, path, body, headers = {}, auth = true) {
   let data = null; try { data = text ? JSON.parse(text) : null; } catch (e) { data = text; }
   return {status: r.status, data};
 }
+let refreshing = null;
 async function refresh() {
-  if (!SES || !SES.refresh_token) throw new ApiError('Signed out', 401);
-  const r = await raw('POST', '/auth/v1/token?grant_type=refresh_token', {refresh_token: SES.refresh_token}, {}, false);
-  if (r.status !== 200) { signOut(); throw new ApiError('Your session ended — sign in again', 401); }
-  setSession(r.data);
+  if (refreshing) return refreshing;
+  refreshing = (async () => {
+    if (!SES || !SES.refresh_token) throw new ApiError('Signed out', 401);
+    const r = await raw('POST', '/auth/v1/token?grant_type=refresh_token', {refresh_token: SES.refresh_token}, {}, false);
+    if (r.status !== 200) { signOut(); throw new ApiError('Your session ended — sign in again', 401); }
+    setSession(r.data);
+  })();
+  try { await refreshing; } finally { refreshing = null; }
 }
 async function api(method, path, body, headers) {
   if (SES && SES.expires_at && Date.now() / 1000 > SES.expires_at - 60) await refresh();
@@ -189,7 +272,7 @@ async function api(method, path, body, headers) {
   if (r.status === 401 && SES) { await refresh(); r = await raw(method, path, body, headers); }
   if (r.status >= 400) {
     const m = (r.data && (r.data.message || r.data.msg || r.data.error_description)) || ('Server answered ' + r.status);
-    throw new ApiError(r.status === 403 || /row-level security/i.test(m) ? "Your DIMS account isn't allowed to do that" : m, r.status);
+    throw new ApiError(r.status === 403 || /row-level security|permission denied/i.test(m) ? "Your DIMS account isn't allowed to do that" : m, r.status);
   }
   return r.data;
 }
@@ -200,63 +283,88 @@ function setSession(d) {
 }
 function signOut() {
   if (SES) raw('POST', '/auth/v1/logout', {}).catch(() => {});
-  SES = null; LS.del('session'); D = null; clearInterval(pollT); render();
+  SES = null; LS.del('session'); D = null; clearInterval(pollT); stack = []; render();
 }
 
-// ---------------------------------------------------------------- data
-const COLLS = ['parts', 'locations', 'projects', 'production-orders', 'part-orders', 'transactions'];
-let D = null;                              // {parts: Map, locations: Map, projects: Map, prod: Map, orders: Map, tx: Map, ver: Map}
-let cursor = null, chatCursor = 0, chat = [], profile = {role: '', name: ''};
-let pollT = null;
+// ---------------------------------------------------------------------------------------------- data
+const COLLS = ['parts', 'locations', 'projects', 'production-orders', 'part-orders', 'transactions', 'vendors'];
+const BUCKET = {parts: 'parts', locations: 'locations', projects: 'projects', 'production-orders': 'prod',
+                'part-orders': 'orders', transactions: 'tx', vendors: 'vendors'};
+let D = null;                               // {parts, locations, projects, prod, orders, tx, vendors: Map; ver: Map}
+let SET = {meta: {}, rate: 1.35, ver: {}};  // team settings (sync-meta holds the PO settings)
+let people = [], rooms = [], cursor = null, profile = {role: '', name: ''};
+let chat = [], chatCursor = 0, pollT = null, pollN = 0;
 const uid = () => (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, '').slice(0, 12) : Math.random().toString(36).slice(2, 14));
 const num = v => { const n = parseFloat(v); return isFinite(n) ? n : 0; };
 const fmt = n => (Math.round(n * 1000) / 1000).toLocaleString();
+const money = n => num(n).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const q = encodeURIComponent;
+const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+const addDays = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+const when = ms => new Date(ms).toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
 
-function bucket(coll) { return {parts: D.parts, locations: D.locations, projects: D.projects, 'production-orders': D.prod,
-  'part-orders': D.orders, transactions: D.tx}[coll]; }
 function take(rows) {
   for (const r of rows) {
-    const b = bucket(r.collection); if (!b) continue;
+    const b = D[BUCKET[r.collection]]; if (!b) continue;
     if (r.deleted) b.delete(r.id); else b.set(r.id, r.data);
     D.ver.set(r.collection + '/' + r.id, r.version);
     if (!cursor || r.updated_at > cursor) cursor = r.updated_at;
   }
+  memo = {};
 }
-async function fetchRows(since) {
+async function fetchRows(since, coll, ids) {
   const out = [];
   for (let off = 0; ; off += 1000) {
     const rows = await api('GET', '/rest/v1/dims_records?select=collection,id,data,version,deleted,updated_at' +
-      `&collection=in.(${COLLS.map(c => q(c)).join(',')})` + (since ? '&updated_at=gt.' + q(since) : '') +
+      (coll ? `&collection=eq.${q(coll)}` : `&collection=in.(${COLLS.map(c => q(c)).join(',')})`) +
+      (ids ? `&id=in.(${ids.map(q).join(',')})` : '') + (since ? '&updated_at=gt.' + q(since) : '') +
       `&order=updated_at.asc,id.asc&limit=1000&offset=${off}`);
     out.push(...rows); if (rows.length < 1000) break;
   }
   return out;
 }
+async function loadSettings() {
+  const rows = await api('GET', '/rest/v1/dims_settings?select=key,value,version&order=key.asc').catch(() => []);
+  for (const r of rows || []) {
+    SET.ver[r.key] = r.version;
+    if (r.key === 'sync-meta') SET.meta = r.value || {};
+    if (r.key === 'exchange-rate') SET.rate = num(r.value) || 1.35;
+  }
+}
 async function loadAll() {
-  D = {parts: new Map(), locations: new Map(), projects: new Map(), prod: new Map(), orders: new Map(), tx: new Map(), ver: new Map()};
-  cursor = null;
-  const [rows, prof] = await Promise.all([fetchRows(null),
-    api('GET', `/rest/v1/dims_profiles?select=role,display_name,email&user_id=eq.${q(SES.user.id)}`).catch(() => [])]);
+  D = {parts: new Map(), locations: new Map(), projects: new Map(), prod: new Map(), orders: new Map(), tx: new Map(), vendors: new Map(), ver: new Map()};
+  cursor = null; chat = []; chatCursor = 0;
+  const [rows, ppl] = await Promise.all([fetchRows(null),
+    api('GET', '/rest/v1/dims_profiles?select=user_id,role,display_name,email&order=email.asc').catch(() => []), loadSettings()]);
   take(rows);
-  const p = prof && prof[0] || {};
-  profile = {role: p.role || '', name: p.display_name || (SES.user.email || '').split('@')[0]};
+  people = ppl || [];
+  const p = people.find(x => x.user_id === SES.user.id) || {};
+  profile = {role: p.role || 'viewer', name: p.display_name || (SES.user.email || '').split('@')[0]};
+  await loadRooms();
   await pollChat(true);
 }
 async function poll() {
   if (!D || document.hidden) return;
   try {
     const rows = await fetchRows(cursor); if (rows.length) { take(rows); if (!busy()) render(); }
+    if (++pollN % 3 === 0) { await loadRooms(); await loadSettings(); }
     await pollChat(false); setBanner('');
   } catch (e) { setBanner(e.message, true); }
 }
-function busy() { const a = document.activeElement; return a && (a.tagName === 'INPUT' || a.tagName === 'SELECT') && a.id !== ''; }
+function busy() { const a = document.activeElement; return (a && ['INPUT', 'SELECT', 'TEXTAREA'].includes(a.tagName)) || !document.getElementById('sheet').hidden; }
+async function refetch(coll, id) { const rows = await fetchRows(null, coll, [id]); take(rows); return D[BUCKET[coll]].get(id); }
 
-// ---------------------------------------------------------------- inventory helpers (same rules as DIMS desktop)
+// ---------------------------------------------------------------------------------------------- inventory rules
+// (the same rules as DIMS in Daedalus)
+let memo = {};
+const memoize = (k, fn) => (k in memo ? memo[k] : (memo[k] = fn()));
 const part = id => D.parts.get(id);
 const label = p => (p.partNumber ? p.partNumber + ' ' : '') + p.name;
-const hasBom = p => !!(p && p.components && p.components.length && (p.isWeldment || p.isAssembly));
+const hasBom = p => !!(p && p.components && p.components.length);
+const isWeld = p => !!(p && p.isWeldment);
 const TYPE = {fastener: 'Fastener', purchased: 'Purchased', manufactured: 'MFG'};
+const PROD = ['Not Started', 'In Fab', 'In Finishing', 'Complete', 'Cancelled'];
+const OPEN_PO = ['Ordered', 'Partial', 'Shipped', 'Backordered'];
 function locLabel(id) {
   if (!id) return '';
   const [base, section] = String(id).split('::'); const l = D.locations.get(base); if (!l) return '';
@@ -265,196 +373,580 @@ function locLabel(id) {
 }
 function quality(p) { if (!p) return 'common'; if (p.isWeldment || p.isAssembly) return 'epic';
   return {manufactured: 'rare', purchased: 'uncommon', fastener: 'common'}[p.type] || 'common'; }
-function projectName(id) { const p = D.projects.get(id); return p ? p.name : ''; }
-function allocQty(p, pid) { const a = (p.projectAllocations || []).find(a => a.projectId === pid); return a ? num(a.qty) : 0; }
-function projectParts(pid) { return [...D.parts.values()].filter(p => allocQty(p, pid) > 0); }
-function optionLines(pid, config) {         // parts the chosen options add per unit (same rules as DIMS desktop)
-  const pr = D.projects.get(pid), out = {}; if (!pr || !pr.options) return out;
-  for (const g of pr.options) { const ch = g.choices || []; if (!ch.length) continue;
+const projectName = id => { const p = D.projects.get(id); return p ? p.name : ''; };
+const vendorRec = name => [...D.vendors.values()].find(v => (v.name || '').toLowerCase() === (name || '').toLowerCase());
+const allocQty = (p, pid) => { const a = (p.projectAllocations || []).find(a => a.projectId === pid); return a ? num(a.qty) : 0; };
+const projectParts = pid => [...D.parts.values()].filter(p => allocQty(p, pid) > 0);
+const suppliers = p => (p.suppliers || []).filter(s => s && s.name);
+const toCad = (v, cur) => num(v) * (cur === 'USD' ? SET.rate : 1);
+function bestSupplier(p) {
+  const s = suppliers(p).filter(s => s.price !== '' && s.price != null);
+  return s.length ? s.reduce((a, b) => toCad(b.price, b.currency) < toCad(a.price, a.currency) ? b : a) : null;
+}
+const unitCost = p => { const b = bestSupplier(p); return b ? toCad(b.price, b.currency) : toCad(p.unitCost, p.unitCostCurrency); };
+function leadDays(p) {
+  let best = 0;
+  for (const s of suppliers(p)) { let d = num(s.leadDays); if (!d) { const v = vendorRec(s.name); d = num(v && (v.leadTimeMaxDays || v.leadTimeMinDays)); } best = Math.max(best, d); }
+  return best;
+}
+function parentsIndex() { return memoize('parents', () => { const ix = {};
+  for (const p of D.parts.values()) for (const c of p.components || []) (ix[c.partId] = ix[c.partId] || []).push([p, num(c.qty) || 1]);
+  return ix; }); }
+function weldPieces() { return memoize('weldpieces', () => { const s = new Set();
+  for (const p of D.parts.values()) if (isWeld(p)) for (const c of p.components || []) s.add(c.partId); return s; }); }
+function bomProjects() {                    // {partId: Set(projectId)} — inside a project part's BOM, any depth
+  return memoize('bomprojects', () => { const out = {};
+    for (const top of D.parts.values()) {
+      const pids = (top.projectAllocations || []).filter(a => a.projectId).map(a => a.projectId);
+      if (!pids.length || !hasBom(top)) continue;
+      const stack = top.components.map(c => c.partId), seen = new Set([top.id]);
+      while (stack.length) { const k = stack.pop(); if (seen.has(k) || !part(k)) continue; seen.add(k);
+        out[k] = out[k] || new Set(); pids.forEach(x => out[k].add(x)); (part(k).components || []).forEach(c => stack.push(c.partId)); }
+    }
+    return out; });
+}
+function projectIds(p) { const ids = (p.projectAllocations || []).map(a => a.projectId).filter(Boolean);
+  for (const x of bomProjects()[p.id] || []) if (!ids.includes(x)) ids.push(x); return ids; }
+function optionLines(pid, config) {         // parts the chosen options add per unit, plus per-order qty changes
+  const pr = D.projects.get(pid), out = {}; if (!pr) return out;
+  for (const g of pr.options || []) { const ch = g.choices || []; if (!ch.length) continue;
     let pick = (config && config[g.id]) || null;
     if (!pick) pick = g.kind === 'any' ? ch.filter(c => c.default).map(c => c.id) : [(ch.find(c => c.default) || ch[0]).id];
     if (g.kind !== 'any') pick = pick.slice(0, 1);
     for (const c of ch) if (pick.includes(c.id)) for (const ln of c.lines || []) if (ln.partId && num(ln.qty) > 0) out[ln.partId] = (out[ln.partId] || 0) + num(ln.qty); }
+  const qc = (config && config._qty) || {};
+  for (const [k, v] of Object.entries(qc)) if (num(v)) out[k] = (out[k] || 0) + num(v);
   return out;
 }
-function kitNeeds(pid, units, config) {      // every BOM level: {partId: qty}
+function configLabel(pid, config) {
+  const pr = D.projects.get(pid); if (!pr) return '';
+  const bits = [];
+  for (const g of pr.options || []) { const ch = g.choices || []; if (!ch.length) continue;
+    let pick = (config && config[g.id]) || (g.kind === 'any' ? ch.filter(c => c.default).map(c => c.id) : [(ch.find(c => c.default) || ch[0]).id]);
+    const names = ch.filter(c => pick.includes(c.id)).map(c => c.name); if (names.length) bits.push(names.join(' + ')); }
+  const n = Object.keys((config && config._qty) || {}).length; if (n) bits.push(`${n} qty change${n === 1 ? '' : 's'}`);
+  return bits.join(' · ');
+}
+function topLevel(pid, config) {           // [[part, qty per unit]] — the project's own lines, options applied
   const on = projectParts(pid), inside = new Set(); on.forEach(p => (p.components || []).forEach(c => inside.add(c.partId)));
+  const out = new Map();
+  on.filter(p => !inside.has(p.id)).forEach(p => out.set(p.id, allocQty(p, pid)));
+  for (const [id, n] of Object.entries(optionLines(pid, config))) out.set(id, (out.get(id) || 0) + n);
+  return [...out].filter(([id, n]) => n > 0 && part(id)).map(([id, n]) => [part(id), n]);
+}
+function explode(pid, units, config) {     // every BOM level: {partId: qty}
   const out = {};
   const add = (id, qty, depth) => { const p = part(id); if (!p || qty <= 0 || depth > 25) return;
     out[id] = (out[id] || 0) + qty; if (hasBom(p)) p.components.forEach(c => add(c.partId, qty * (num(c.qty) || 1), depth + 1)); };
-  on.filter(p => !inside.has(p.id)).forEach(p => add(p.id, allocQty(p, pid) * units, 0));
-  for (const [id, q] of Object.entries(optionLines(pid, config))) add(id, q * units, 0);
+  topLevel(pid, config).forEach(([p, n]) => add(p.id, n * units, 0));
   return out;
 }
-function kits() {                           // open production orders, then every project × 1
-  const out = [];
-  for (const o of D.prod.values()) {
-    if (['Complete', 'Cancelled'].includes(o.status)) continue;
-    const units = num(o.qty) || 1;
-    out.push({key: 'prod:' + o.id, pid: o.projectId, units, config: o.config || null, name: projectName(o.projectId) || 'Production order',
-              sub: (o.poNumber ? 'PO ' + o.poNumber + ' · ' : '') + (o.status || 'Open') + (o.dueDate ? ' · due ' + o.dueDate : '')});
+const openProd = () => [...D.prod.values()].filter(o => !['Complete', 'Cancelled'].includes(o.status));
+function neededByBuilds() {                 // {partId: qty} for open production orders (stocked parts)
+  return memoize('needed', () => { const need = {}, pieces = weldPieces();
+    for (const o of openProd()) for (const [id, n] of Object.entries(explode(o.projectId, num(o.qty) || 1, o.config)))
+      if (!pieces.has(id)) need[id] = (need[id] || 0) + n;
+    return need; });
+}
+const onOrderQty = p => [...D.orders.values()].filter(o => o.partId === p.id && OPEN_PO.includes(o.status)).reduce((a, o) => a + num(o.qty), 0);
+function reorderRows() {                    // at / below reorder point, or short for open builds (DIMS rules)
+  const need = neededByBuilds(), pieces = weldPieces(), out = [];
+  for (const p of D.parts.values()) {
+    if (p.discontinued) continue;
+    const s = num(p.currentStock), rp = num(p.reorderPoint), n = need[p.id] || 0;
+    if (!(s <= rp || (!pieces.has(p.id) && n > s))) continue;
+    const onord = onOrderQty(p), rq = num(p.reorderQty);
+    const sug = Math.max(rq || Math.max(rp * 2 - s, 1), n - s, 1);
+    const b = bestSupplier(p);
+    out.push({p, stock: s, rp, need: n, onOrder: onord, suggest: Math.max(0, Math.ceil(sug - onord)), vendor: b ? b.name : (suppliers(p)[0] || {}).name || ''});
   }
-  return out;
+  return out.sort((a, b) => ((b.need > b.stock) - (a.need > a.stock)) || (a.stock / (a.rp || 1)) - (b.stock / (b.rp || 1)));
 }
-function pickedFor(key) {                   // what's been pulled for a kit: usage transactions tagged with it
+function pickedFor(key) {
   const tag = `[kit ${key}]`, got = {};
   for (const t of D.tx.values()) if (t.mode === 'usage' && (t.note || '').includes(tag)) got[t.partId] = (got[t.partId] || 0) + num(t.qty);
   return got;
 }
+const canEdit = () => ['admin', 'editor'].includes(profile.role);
+const canMove = () => ['admin', 'editor', 'floor'].includes(profile.role);
+const isLow = p => num(p.reorderPoint) > 0 && num(p.currentStock) <= num(p.reorderPoint);
 
-// ---------------------------------------------------------------- writes
+// ---------------------------------------------------------------------------------------------- writes
 async function record(p, mode, qty, note) {
-  const tx = {id: uid(), partId: p.id, partName: p.name, mode, qty, note: note || '', by: profile.name || 'shop app', ts: Date.now()};
+  const tx = {id: uid(), partId: p.id, partName: p.name, mode, qty, note: note || '', by: profile.name || 'mobile', ts: Date.now()};
   await api('POST', '/rest/v1/dims_records', {collection: 'transactions', id: tx.id, data: tx}, {Prefer: 'return=minimal'});
-  D.tx.set(tx.id, tx);                     // the server applies the stock change; show it now, the next poll confirms
+  D.tx.set(tx.id, tx);                     // the server moves the stock; show it now, the next check confirms
   p.currentStock = num(p.currentStock) + (mode === 'usage' ? -qty : qty);
+  memo = {};
   return tx;
 }
+async function patchRecord(coll, id, mutate) {
+  // change one record with the version check: on a clash, take the newest copy and apply the change again
+  for (let i = 0; i < 4; i++) {
+    const cur = D[BUCKET[coll]].get(id); if (!cur) throw new ApiError('It was deleted on another device', 404);
+    const data = mutate(JSON.parse(JSON.stringify(cur)));
+    const res = await api('PATCH', `/rest/v1/dims_records?collection=eq.${q(coll)}&id=eq.${q(id)}&version=eq.${D.ver.get(coll + '/' + id)}`,
+                          {data}, {Prefer: 'return=representation'});
+    if (res && res.length) { take(res); return res[0].data; }
+    await refetch(coll, id);
+  }
+  throw new ApiError('It keeps changing on another device — try again', 409);
+}
+async function insertRecord(coll, data) {
+  const res = await api('POST', '/rest/v1/dims_records', {collection: coll, id: data.id, data}, {Prefer: 'return=representation'});
+  take(res || []); return data;
+}
 async function receiveOrder(o, qty) {
-  const k = 'part-orders/' + o.id, ver = D.ver.get(k);
-  const data = {...o, status: 'Received', receivedDate: new Date().toISOString().slice(0, 10), receivedQty: qty, receivedLocked: true,
-    events: [...(o.events || []), {what: 'received' + (qty !== num(o.qty) ? ` ${qty} of ${num(o.qty)}` : ''), at: Date.now(), by: profile.name}]};
-  const res = await api('PATCH', `/rest/v1/dims_records?collection=eq.part-orders&id=eq.${q(o.id)}&version=eq.${ver}`,
-                        {data}, {Prefer: 'return=representation'});
-  if (!res || !res.length) throw new ApiError('Someone changed this order a moment ago — pull to refresh and try again', 409);
-  take(res);
-  const p = part(o.partId);
-  if (p && qty > 0) await record(p, 'receiving', qty, 'Received' + (o.poNumber ? ' — PO ' + o.poNumber : '') +
-                                 (qty !== num(o.qty) ? ` (${qty} of ${num(o.qty)} ordered)` : ''));
+  const data = await patchRecord('part-orders', o.id, x => ({...x, status: 'Received', receivedDate: today(), receivedQty: qty, receivedLocked: true,
+    events: [...(x.events || []), {what: 'received' + (qty !== num(x.qty) ? ` ${qty} of ${num(x.qty)}` : ''), at: Date.now(), by: profile.name}]}));
+  const p = part(data.partId);
+  if (p && qty > 0) await record(p, 'receiving', qty, 'Received' + (data.poNumber ? ' — PO ' + data.poNumber : '') +
+                                 (qty !== num(data.qty) ? ` (${qty} of ${num(data.qty)} ordered)` : ''));
+}
+async function saveSetting(key, mutate) {
+  for (let i = 0; i < 4; i++) {
+    const cur = key === 'sync-meta' ? JSON.parse(JSON.stringify(SET.meta || {})) : SET.rate, ver = SET.ver[key];
+    const value = mutate(cur);
+    const res = ver == null
+      ? await api('POST', '/rest/v1/dims_settings', {key, value}, {Prefer: 'return=representation'}).catch(e => { if (e.code === 409) return []; throw e; })
+      : await api('PATCH', `/rest/v1/dims_settings?key=eq.${q(key)}&version=eq.${ver}`, {value}, {Prefer: 'return=representation'});
+    if (res && res.length) { SET.ver[key] = res[0].version; if (key === 'sync-meta') SET.meta = res[0].value; return; }
+    await loadSettings();
+  }
+  throw new ApiError('The settings keep changing — try again', 409);
 }
 
-// ---------------------------------------------------------------- chat (same room and links as DIMS desktop)
+// ---------------------------------------------------------------------------------------------- chat
 const LINK = /\{\{(part|project|production|order|vendor|location):([^|{}]+)\|([^{}]*)\}\}/g;
+const ROOM = () => LS.get('room', 'general');
+async function loadRooms() { try { rooms = await api('GET', '/rest/v1/dims_chat_rooms?select=id,kind,name,members&order=id.asc') || []; } catch (e) { rooms = []; } }
+const roomOf = id => rooms.find(r => r.id === id);
+const nameOf = uid_ => { const p = people.find(x => x.user_id === uid_); return p ? (p.display_name || (p.email || '').split('@')[0]) : 'someone'; };
+function roomTitle(id) {
+  if (id === 'general') return '# Team';
+  const r = roomOf(id); if (!r) return 'Chat';
+  if (r.kind === 'dm') return '@ ' + nameOf((r.members || []).find(m => m !== SES.user.id));
+  return '◆ ' + (r.name || 'Group');
+}
 async function pollChat(first) {
   const since = new Date(Math.max(0, chatCursor - 1)).toISOString();
   let rows;
-  try { rows = await api('GET', `/rest/v1/dims_chat?select=id,at,by_name,body&channel=eq.general&at=gt.${q(since)}&order=at.asc&limit=500`); }
+  try { rows = await api('GET', `/rest/v1/dims_chat?select=id,at,by_name,body,channel,user_id&at=gt.${q(since)}&order=at.asc&limit=500`); }
   catch (e) { if (e.code === 404) return; throw e; }
-  const known = new Set(chat.map(m => m.id)); let fresh = 0;
-  for (const r of rows) { if (known.has(r.id)) continue; const at = Date.parse(r.at); chat.push({id: r.id, at, by: r.by_name, body: r.body});
-    chatCursor = Math.max(chatCursor, at); if (r.by_name !== profile.name) fresh++; }
-  if (!first && fresh && tab !== 'chat') { unread += fresh; drawTabs(); }
-  if (!first && fresh && tab === 'chat' && !busy()) render();
+  const known = new Set(chat.map(m => m.id)); let fresh = false;
+  for (const r of rows) { if (known.has(r.id)) continue; const at = Date.parse(r.at);
+    chat.push({id: r.id, at, by: r.by_name, body: r.body, room: r.channel || 'general', mine: r.user_id === SES.user.id});
+    chatCursor = Math.max(chatCursor, at); fresh = true; }
+  if (first) { const seen = LS.get('seen', {}); if (!Object.keys(seen).length) { seen.general = chatCursor; LS.set('seen', seen); } }
+  if (!first && fresh) { if (tab === 'chat' && !busy()) { markSeen(); render(); } else drawTabs(); }
 }
+function unreadBy() { const seen = LS.get('seen', {}), out = {};
+  for (const m of chat) if (!m.mine && m.at > (seen[m.room] || 0)) out[m.room] = (out[m.room] || 0) + 1; return out; }
+const unreadAll = () => Object.values(unreadBy()).reduce((a, b) => a + b, 0);
+function markSeen() { const seen = LS.get('seen', {}); seen[ROOM()] = Math.max(seen[ROOM()] || 0, chatCursor); LS.set('seen', seen); }
 function token(kind, id, lab) { return `{{${kind}:${id}|${String(lab).replace(/[{}|[\]]/g, '').trim().slice(0, 80)}}}`; }
-
-// ---------------------------------------------------------------- UI state
-let tab = 'parts', detail = null, search = '', share = [], unread = 0, showMfg = LS.get('mfg', false), toastT;
-const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
-function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 2600); }
-function setBanner(msg, err) { const b = document.getElementById('banner'); b.hidden = !msg; b.textContent = msg; b.classList.toggle('err', !!err); }
-const canEdit = () => ['admin', 'editor'].includes(profile.role);
-const ICON = {
-  parts: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>',
-  kits: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="7" width="17" height="12.5" rx="2"/><path d="M8 7V5h8v2M3.5 12h17"/></svg>',
-  receive: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5l9-4 9 4v9l-9 4-9-4z"/><path d="M3 7.5l9 4 9-4M12 11.5v9"/></svg>',
-  chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg>'
-};
-const openOrders = () => [...D.orders.values()].filter(o => o.status === 'Ordered');
-function drawTabs() {
-  const items = [['parts', 'Parts', 0], ['kits', 'Kits', 0], ['receive', 'Receive', openOrders().length], ['chat', 'Chat', unread]];
-  document.getElementById('tabs').innerHTML = items.map(([k, lab, n]) =>
-    `<button data-tab="${k}" ${tab === k ? 'aria-current="page"' : ''}>${ICON[k]}${lab}${n ? `<span class="badge">${n}</span>` : ''}</button>`).join('');
+async function sha1hex(s) {
+  const bytes = new TextEncoder().encode(s);
+  if (window.crypto && crypto.subtle) { const b = await crypto.subtle.digest('SHA-1', bytes); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
+  // no Web Crypto (a page opened over plain http): the same SHA-1 by hand
+  const l = bytes.length, words = new Array(((l + 8) >> 6) + 1 << 4).fill(0);
+  for (let i = 0; i < l; i++) words[i >> 2] |= bytes[i] << (24 - (i % 4) * 8);
+  words[l >> 2] |= 0x80 << (24 - (l % 4) * 8); words[words.length - 1] = l * 8;
+  let [a, b, c, d, e] = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0];
+  const rol = (x, n) => (x << n) | (x >>> (32 - n)), w = new Array(80);
+  for (let i = 0; i < words.length; i += 16) {
+    let [A, B, C, D2, E] = [a, b, c, d, e];
+    for (let t = 0; t < 80; t++) {
+      w[t] = t < 16 ? words[i + t] : rol(w[t - 3] ^ w[t - 8] ^ w[t - 14] ^ w[t - 16], 1);
+      const f = t < 20 ? (B & C) | (~B & D2) : t < 40 ? B ^ C ^ D2 : t < 60 ? (B & C) | (B & D2) | (C & D2) : B ^ C ^ D2;
+      const k = t < 20 ? 0x5a827999 : t < 40 ? 0x6ed9eba1 : t < 60 ? 0x8f1bbcdc : 0xca62c1d6;
+      const tmp = (rol(A, 5) + f + E + k + w[t]) | 0; E = D2; D2 = C; C = rol(B, 30); B = A; A = tmp;
+    }
+    a = (a + A) | 0; b = (b + B) | 0; c = (c + C) | 0; d = (d + D2) | 0; e = (e + E) | 0;
+  }
+  return [a, b, c, d, e].map(x => (x >>> 0).toString(16).padStart(8, '0')).join('');
 }
-function binTag(p) { const b = locLabel(p.locationId); return b ? `<span class="bin">${esc(b)}</span>` : '<span class="bin none">No bin</span>'; }
+async function openDM(other) {
+  const ids = [SES.user.id, other].sort(), id = 'dm-' + (await sha1hex(ids.join('|'))).slice(0, 20);
+  if (!roomOf(id)) {
+    await api('POST', '/rest/v1/dims_chat_rooms', {id, kind: 'dm', name: '', members: ids, created_by: SES.user.id}, {Prefer: 'return=minimal'})
+      .catch(e => { if (e.code !== 409) throw e; });
+    await loadRooms();
+  }
+  return id;
+}
+async function newGroup(name, members) {
+  const id = 'grp-' + uid();
+  await api('POST', '/rest/v1/dims_chat_rooms', {id, kind: 'group', name, members: [SES.user.id, ...members.filter(m => m !== SES.user.id)], created_by: SES.user.id}, {Prefer: 'return=minimal'});
+  await loadRooms(); return id;
+}
+
+// ---------------------------------------------------------------------------------------------- UI state
+// tab: home · parts · build · buy · chat; stack: detail views on top of the tab ({v: 'part', id} …)
+let tab = LS.get('tab', 'home'), stack = [], search = '', pfilter = 'all', share = [], showMfg = LS.get('mfg', false), toastT;
+let buildSeg = 'prod', buySeg = 'reorder', actSeg = 'moves', showClosed = false, po = null, audit = null;
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 2800); }
+function setBanner(msg, err) { const b = document.getElementById('banner'); b.hidden = !msg; b.textContent = msg; b.classList.toggle('err', !!err); }
+const I = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const ICON = {
+  home: I('<path d="M4 11l8-6 8 6v8a1 1 0 0 1-1 1h-4v-5h-6v5H5a1 1 0 0 1-1-1z"/>'),
+  parts: I('<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>'),
+  build: I('<path d="M14.5 6.5l3 3M4 20l7.5-7.5M13 4l7 7-3 3-7-7z"/>'),
+  buy: I('<path d="M3.5 5h2l2 10h10l2-7H7"/><circle cx="9" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/>'),
+  chat: I('<path d="M4 5h16v11H9l-5 4z"/>'),
+  scan: I('<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10"/>'),
+  kit: I('<rect x="3.5" y="7" width="17" height="12.5" rx="2"/><path d="M8 7V5h8v2M3.5 12h17"/>'),
+  recv: I('<path d="M3 7.5l9-4 9 4v9l-9 4-9-4z"/><path d="M3 7.5l9 4 9-4M12 11.5v9"/>'),
+  log: I('<path d="M5 4h14v16H5zM9 9h6M9 13h6M9 17h4"/>')
+};
+function drawTabs() {
+  const items = [['home', 'Home', 0], ['parts', 'Parts', 0], ['build', 'Build', 0], ['buy', 'Buy', D ? [...D.orders.values()].filter(o => o.status === 'Ordered').length : 0], ['chat', 'Chat', unreadAll()]];
+  document.getElementById('tabs').innerHTML = items.map(([k, lab, n]) =>
+    `<button data-tab="${k}" ${tab === k ? 'aria-current="page"' : ''}>${ICON[k]}${lab}${n ? `<span class="badge">${n > 99 ? '99+' : n}</span>` : ''}</button>`).join('');
+}
+const binTag = p => { const b = locLabel(p.locationId); return b ? `<span class="bin">${esc(b)}</span>` : '<span class="bin none">No bin</span>'; };
 function stockChip(p) { const s = num(p.currentStock), r = num(p.reorderPoint);
   if (s <= 0) return '<span class="chip bad">Out</span>'; if (r && s <= r) return '<span class="chip warn">Low</span>'; return ''; }
+const statusChip = s => `<span class="chip ${{'Complete': 'good', 'Cancelled': 'plain', 'In Fab': 'info', 'In Finishing': 'warn'}[s] || 'plain'}">${esc(s || 'Not Started')}</span>`;
+function partItem(p, right) {
+  return `<button class="item" data-go="part:${esc(p.id)}"><div class="grow"><div class="name">${esc(p.name)}</div>
+    <div class="row wrap" style="gap:6px;margin-top:3px">${binTag(p)}${p.partNumber ? `<span class="pn">${esc(p.partNumber)}</span>` : ''}<span class="muted" style="font-size:12.5px">${TYPE[p.type] || ''}${p.isWeldment ? ' · weldment' : p.isAssembly ? ' · assembly' : ''}</span>${stockChip(p)}</div></div>
+    ${right != null ? right : `<div class="stock ${isLow(p) ? 'low' : ''}"><b>${fmt(num(p.currentStock))}</b><span>${esc(p.unit || 'ea')} on hand</span></div>`}</button>`;
+}
+const go = (v) => { stack.push(v); render(); window.scrollTo(0, 0); };
 
-// ---------------------------------------------------------------- views
-function viewSignIn(err) {
+// ---------------------------------------------------------------------------------------------- views
+function vSignIn(err) {
   return `<form class="signin" id="signin"><h1>Sign in to DIMS</h1>
-    <div class="hint">Use your DIMS account (the same email and password as in Daedalus).</div>
+    <div class="hint">Use your DIMS account — the same email and password as in Daedalus.</div>
     <input id="email" type="email" autocomplete="username" placeholder="Email" required value="${esc(LS.get('email', ''))}">
     <input id="pw" type="password" autocomplete="current-password" placeholder="Password" required>
     ${err ? `<div class="err">${esc(err)}</div>` : ''}
     <button class="btn primary">Sign in</button>
-    <details><summary>Server</summary><div class="sub"><input id="srv-url" value="${esc(CFG.url)}" aria-label="Server URL">
+    <details class="more"><summary>Server</summary><div class="sub"><input id="srv-url" value="${esc(CFG.url)}" aria-label="Server URL">
       <input id="srv-key" value="${esc(CFG.key)}" aria-label="Publishable key"><div class="hint">The team server's URL and publishable key, as in Daedalus ▸ Server settings.</div></div></details></form>`;
 }
-function viewParts() {
-  if (detail && detail.kind === 'part') return viewPart(part(detail.id));
+
+// ---- Home
+function vHome() {
+  const parts = [...D.parts.values()].filter(p => !p.discontinued);
+  const out = parts.filter(p => num(p.currentStock) <= 0 && (num(p.reorderPoint) > 0 || (neededByBuilds()[p.id] || 0) > 0)).length;
+  const low = reorderRows().length, open = openProd(), ord = [...D.orders.values()].filter(o => o.status === 'Ordered');
+  const late = ord.filter(o => o.expectedDate && o.expectedDate < today()).length;
+  const due = open.filter(o => o.dueDate).sort((a, b) => a.dueDate.localeCompare(b.dueDate)).slice(0, 4);
+  const recent = [...D.tx.values()].sort((a, b) => b.ts - a.ts).slice(0, 6);
+  const ub = unreadBy();
+  return `<h1>Hi ${esc((profile.name || '').split(' ')[0])}</h1>
+  <div class="kpis">
+    <button class="kpi ${low ? 'warn' : ''}" data-act="goBuy:reorder"><b>${low}</b><span>to reorder${out ? ` · ${out} out` : ''}</span></button>
+    <button class="kpi" data-act="goBuild:prod"><b>${open.length}</b><span>build${open.length === 1 ? '' : 's'} open</span></button>
+    <button class="kpi ${late ? 'bad' : ''}" data-act="goBuy:orders"><b>${ord.length}</b><span>on order${late ? ` · ${late} late` : ''}</span></button>
+    <button class="kpi ${unreadAll() ? 'warn' : ''}" data-tab="chat"><b>${unreadAll()}</b><span>unread messages</span></button></div>
+  <div class="quick"><button data-act="scan">${ICON.scan}Scan</button><button data-tab="parts">${ICON.parts}Find part</button>
+    <button data-act="goBuild:prod">${ICON.kit}Kits</button><button data-act="goBuy:orders">${ICON.recv}Receive</button></div>
+  ${due.length ? `<h2>Due next</h2><div class="list">${due.map(prodItem).join('')}</div>` : ''}
+  ${Object.keys(ub).filter(r => r !== 'general').length ? `<h2>Messages</h2><div class="list">${Object.keys(ub).filter(r => r !== 'general').map(r =>
+    `<button class="item" data-room="${esc(r)}"><div class="grow name">${esc(roomTitle(r))}</div><span class="chip bad">${ub[r]}</span></button>`).join('')}</div>` : ''}
+  <h2>Latest stock moves</h2><div class="card">${recent.map(txLine).join('') || '<div class="empty">Nothing yet.</div>'}
+    <button class="btn small" data-go="activity" style="margin-top:8px">All activity</button></div>`;
+}
+function txLine(t) {
+  const p = part(t.partId);
+  return `<div class="ev"><b style="color:var(--fg)">${t.mode === 'usage' ? '−' : '+'}${fmt(num(t.qty))}</b> ${p ? `<button class="link q-${quality(p)}" data-go="part:${esc(p.id)}">${esc(p.name)}</button>` : esc(t.partName || '?')}
+    · ${esc(t.by || '')} · ${when(t.ts)}${t.note ? ' — ' + esc(t.note.replace(/\s*\[kit [^\]]+\]/, '')) : ''}</div>`;
+}
+
+// ---- Activity (stock moves · updates)
+function vActivity() {
+  const seg = `<div class="seg"><button data-seg="act:moves" aria-pressed="${actSeg === 'moves'}">Stock moves</button><button data-seg="act:updates" aria-pressed="${actSeg === 'updates'}">Updates</button></div>`;
+  if (actSeg === 'moves') {
+    const list = [...D.tx.values()].sort((a, b) => b.ts - a.ts).slice(0, 200);
+    return `<h1>Activity</h1>${seg}<div class="card">${list.map(txLine).join('') || '<div class="empty">No stock moves yet.</div>'}</div>`;
+  }
+  if (!canEdit()) return `<h1>Activity</h1>${seg}<div class="empty">The update history needs an editor or admin account.</div>`;
+  if (!audit) { loadAudit(); return `<h1>Activity</h1>${seg}<div class="empty">Loading…</div>`; }
+  return `<h1>Activity</h1>${seg}<div class="card">${audit.slice(0, 150).map(u => `<div class="ev"><b style="color:var(--fg)">${esc(u.what)}</b>
+    ${u.part ? `<button class="link q-${quality(u.part)}" data-go="part:${esc(u.part.id)}">${esc(u.part.name)}</button>` : esc(u.name)} · ${esc(u.by)} · ${when(u.at)}
+    ${u.changes.length ? `<div>${u.changes.slice(0, 6).map(c => `${esc(c.f)}: ${esc(c.o)} → ${esc(c.n)}`).join('<br>')}</div>` : ''}</div>`).join('') || '<div class="empty">No part changes in the last 30 days.</div>'}</div>`;
+}
+const AUD_SKIP = new Set(['updatedAt', 'currentStock', 'revisionFiles', 'revisionCheckedAt', 'createdAt', 'createdBy', 'thumb', 'thumbSig', 'lastCounted', 'modelOrient', 'id']);
+const short = v => v == null || v === '' ? '—' : typeof v === 'object' ? (Array.isArray(v) ? `${v.length} item${v.length === 1 ? '' : 's'}` : '…') : String(v).slice(0, 60);
+async function loadAudit(partId) {
+  try {
+    const since = new Date(Date.now() - 30 * 864e5).toISOString();
+    const rows = await api('GET', `/rest/v1/dims_audit?select=at,user_id,record_id,action,old,new&collection=eq.parts&at=gt.${q(since)}` +
+      (partId ? `&record_id=eq.${q(partId)}` : '') + '&order=at.desc&limit=400');
+    const out = [];
+    for (const r of rows) {
+      const o = r.old || {}, n = r.new || {}, act = r.action === 'insert' ? 'Added' : r.action === 'delete' ? 'Deleted' : 'Updated';
+      const ch = act === 'Updated' ? [...new Set([...Object.keys(o), ...Object.keys(n)])].filter(k => !AUD_SKIP.has(k) && JSON.stringify(o[k] ?? '') !== JSON.stringify(n[k] ?? ''))
+        .map(k => ({f: k, o: short(o[k]), n: short(n[k])})) : [];
+      if (act === 'Updated' && !ch.length) continue;
+      out.push({at: Date.parse(r.at), by: nameOf(r.user_id), part: part(r.record_id), name: (n.name || o.name || '?'), what: act, changes: ch});
+    }
+    if (partId) return out;
+    audit = out; render();
+  } catch (e) { if (partId) return []; audit = []; toast(e.message); render(); }
+}
+
+// ---- Parts
+function vParts() {
   const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const all = [...D.parts.values()].filter(p => !p.discontinued);
-  const list = words.length ? all.filter(p => { const hay = (label(p) + ' ' + (p.description || '') + ' ' + locLabel(p.locationId)).toLowerCase();
-    return words.every(w => hay.includes(w)); }) : all.filter(p => num(p.reorderPoint) && num(p.currentStock) <= num(p.reorderPoint));
+  let all = [...D.parts.values()].filter(p => !p.discontinued);
+  if (pfilter === 'low') { const ids = new Set(reorderRows().map(r => r.p.id)); all = all.filter(p => ids.has(p.id)); }
+  else if (pfilter !== 'all') all = all.filter(p => p.type === pfilter);
+  const list = words.length ? all.filter(p => { const hay = (label(p) + ' ' + (p.description || '') + ' ' + locLabel(p.locationId) + ' ' +
+      suppliers(p).map(s => s.name + ' ' + (s.partNumber || '')).join(' ') + ' ' + (p.qbPartNumber || '') + ' ' + projectIds(p).map(projectName).join(' ')).toLowerCase();
+    return words.every(w => hay.includes(w)); }) : all;
   list.sort((a, b) => (a.partNumber || '~' + a.name).localeCompare(b.partNumber || '~' + b.name));
-  return `<h1>Find a part</h1>
-  <div class="search"><input id="q" type="search" placeholder="Name, part no. or bin" value="${esc(search)}" autocomplete="off" aria-label="Search parts"></div>
-  <div class="hint">${words.length ? `${list.length} match${list.length === 1 ? '' : 'es'}` : `Showing ${list.length} low or out of stock — type to search all ${all.length} parts.`}</div>
-  <div class="list">${list.slice(0, 80).map(p => `<button class="item" data-part="${esc(p.id)}">
-      <div class="grow"><div class="name">${esc(p.name)}</div>
-      <div class="row" style="gap:6px;margin-top:3px;flex-wrap:wrap">${binTag(p)}${p.partNumber ? `<span class="pn">${esc(p.partNumber)}</span>` : ''}<span class="muted" style="font-size:12.5px">${TYPE[p.type] || ''}</span>${stockChip(p)}</div></div>
-      <div class="stock ${num(p.reorderPoint) && num(p.currentStock) <= num(p.reorderPoint) ? 'low' : ''}"><b>${fmt(num(p.currentStock))}</b><span>${esc(p.unit || 'ea')} on hand</span></div></button>`).join('')
-    || '<div class="empty">No parts match. Try fewer words.</div>'}
-    ${list.length > 80 ? `<div class="hint">${list.length - 80} more — narrow the search.</div>` : ''}</div>`;
+  const F = [['all', 'All'], ['low', 'To reorder'], ['manufactured', 'MFG'], ['purchased', 'Purchased'], ['fastener', 'Fasteners']];
+  return `<h1>Parts</h1>
+  <div class="search"><input id="q" type="search" placeholder="Name, part no., bin, vendor…" value="${esc(search)}" autocomplete="off" aria-label="Search parts">
+    <button class="btn" data-act="scan" aria-label="Scan">${ICON.scan.replace('<svg', '<svg style="width:20px;height:20px;vertical-align:-4px"')}</button></div>
+  <div class="chips">${F.map(([k, l]) => `<button data-pf="${k}" aria-pressed="${pfilter === k}">${l}</button>`).join('')}</div>
+  <div class="hint">${list.length} part${list.length === 1 ? '' : 's'}${canEdit() ? '' : ''}</div>
+  <div class="list">${list.slice(0, 100).map(p => partItem(p)).join('') || '<div class="empty">No parts match. Try fewer words.</div>'}
+    ${list.length > 100 ? `<div class="hint">${list.length - 100} more — narrow the search.</div>` : ''}</div>`;
 }
-function viewPart(p) {
-  if (!p) { detail = null; return viewParts(); }
-  const projects = (p.projectAllocations || []).map(a => projectName(a.projectId)).filter(Boolean);
-  const onOrder = [...D.orders.values()].filter(o => o.partId === p.id && o.status === 'Ordered');
-  const recent = [...D.tx.values()].filter(t => t.partId === p.id).sort((a, b) => b.ts - a.ts).slice(0, 5);
-  return `<button class="back" data-back>‹ Parts</button>
-  <div class="card"><div class="row"><div class="grow"><h1 style="margin:0">${esc(p.name)}</h1>
-    <div class="row" style="gap:6px;margin-top:4px;flex-wrap:wrap">${binTag(p)}${p.partNumber ? `<span class="pn">${esc(p.partNumber)}</span>` : ''}<span class="muted">${TYPE[p.type] || ''}${p.isWeldment ? ' · weldment' : ''}</span></div></div>
-    <div class="stock ${num(p.reorderPoint) && num(p.currentStock) <= num(p.reorderPoint) ? 'low' : ''}"><b style="font-size:28px">${fmt(num(p.currentStock))}</b><span>${esc(p.unit || 'ea')} on hand</span></div></div>
+function vPart(p) {
+  if (!p) return '<div class="empty">That part was deleted.</div>';
+  const pids = projectIds(p), direct = new Set((p.projectAllocations || []).map(a => a.projectId));
+  const onOrder = [...D.orders.values()].filter(o => o.partId === p.id && OPEN_PO.includes(o.status));
+  const recent = [...D.tx.values()].filter(t => t.partId === p.id).sort((a, b) => b.ts - a.ts).slice(0, 6);
+  const parents = parentsIndex()[p.id] || [];
+  const need = neededByBuilds()[p.id] || 0;
+  const sups = suppliers(p);
+  return `<div class="card"><div class="row"><div class="grow"><h1 style="margin:0">${esc(p.name)}</h1>
+    <div class="row wrap" style="gap:6px;margin-top:4px">${binTag(p)}${p.partNumber ? `<span class="pn">${esc(p.partNumber)}</span>` : ''}${p.revision ? `<span class="chip plain">Rev ${esc(p.revision)}</span>` : ''}<span class="muted">${TYPE[p.type] || ''}${p.isWeldment ? ' · weldment' : p.isAssembly ? ' · assembly' : ''}</span>${p.discontinued ? '<span class="chip bad">Discontinued</span>' : ''}</div></div>
+    <div class="stock ${isLow(p) ? 'low' : ''}"><b style="font-size:28px">${fmt(num(p.currentStock))}</b><span>${esc(p.unit || 'ea')} on hand</span></div></div>
     ${p.description ? `<div class="hint" style="margin-top:6px">${esc(p.description)}</div>` : ''}
-    <dl class="kv" style="margin:12px 0 0"><dt>Reorder at</dt><dd>${num(p.reorderPoint) || '—'}</dd><dt>Projects</dt><dd>${esc(projects.join(', ') || '—')}</dd>
-    <dt>On order</dt><dd>${onOrder.length ? onOrder.map(o => `${fmt(num(o.qty))}${o.vendorName ? ' from ' + esc(o.vendorName) : ''}${o.expectedDate ? ' · due ' + esc(o.expectedDate) : ''}`).join('<br>') : 'Nothing open'}</dd></dl></div>
-  <div class="card"><div class="row" style="flex-wrap:wrap"><div class="qty"><button data-step="-1" aria-label="Less">−</button>
-    <input id="mq" type="number" inputmode="decimal" min="1" value="1" aria-label="Quantity"><button data-step="1" aria-label="More">+</button></div>
+    <dl class="kv"><dt>Reorder at</dt><dd>${num(p.reorderPoint) || '—'}${num(p.reorderQty) ? ` · order ${fmt(num(p.reorderQty))}` : ''}</dd>
+    ${need ? `<dt>Open builds</dt><dd>need ${fmt(need)}${need > num(p.currentStock) ? ' <span class="chip bad">short</span>' : ''}</dd>` : ''}
+    <dt>Projects</dt><dd>${pids.length ? pids.map(x => `<button class="link q-legendary" data-go="project:${esc(x)}">${esc(projectName(x))}</button>${direct.has(x) ? ` ×${fmt(allocQty(p, x))}` : ' <span class="muted">(in BOM)</span>'}`).join(', ') : '—'}</dd>
+    <dt>On order</dt><dd>${onOrder.length ? onOrder.map(o => `${fmt(num(o.qty))}${o.vendorName ? ' from ' + esc(o.vendorName) : ''}${o.poNumber ? ' · PO ' + esc(o.poNumber) : ''}${o.expectedDate ? ' · due ' + esc(o.expectedDate) : ''}`).join('<br>') : 'Nothing open'}</dd>
+    ${unitCost(p) ? `<dt>Unit cost</dt><dd>$${money(unitCost(p))} CAD</dd>` : ''}
+    ${p.material ? `<dt>Material</dt><dd>${esc(p.material)}</dd>` : ''}${p.finish && (p.finish.process || typeof p.finish === 'string') ? `<dt>Finish</dt><dd>${esc(p.finish.process || p.finish)}${p.finish.color ? ' · ' + esc(p.finish.color) : ''}</dd>` : ''}
+    ${num(p.weightLb) ? `<dt>Weight</dt><dd>${fmt(num(p.weightLb))} lb</dd>` : ''}${p.notes ? `<dt>Notes</dt><dd>${esc(p.notes)}</dd>` : ''}</dl></div>
+  ${canMove() ? `<div class="card"><div class="row wrap"><div class="qty"><button data-step="-1" aria-label="Less">−</button>
+    <input id="mq" type="number" inputmode="decimal" min="0" value="1" aria-label="Quantity"><button data-step="1" aria-label="More">+</button></div>
     <div class="row" style="margin-left:auto;gap:8px"><button class="btn" data-move="usage">Use</button><button class="btn primary" data-move="receiving">Receive</button></div></div>
-    <div class="hint" style="margin-top:8px">Use takes stock out, Receive adds it — both go in the DIMS log under your name.</div></div>
-  <button class="btn" data-share-part="${esc(p.id)}">Share in chat</button>
-  ${recent.length ? `<h2>Recent</h2>${recent.map(t => `<div class="hint">${new Date(t.ts).toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'})} · ${esc(t.by)} · ${t.mode === 'usage' ? 'used' : 'received'} ${fmt(num(t.qty))}${t.note ? ' — ' + esc(t.note) : ''}</div>`).join('')}` : ''}`;
+    <div class="row" style="margin-top:8px"><button class="btn small" data-move="count">Count: set on hand to this</button></div>
+    <div class="hint" style="margin-top:6px">Use takes stock out, Receive adds it, Count corrects it — all logged under your name.</div></div>` : ''}
+  ${sups.length ? `<h2>Vendors</h2><div class="card">${sups.map(s => `<div class="ev"><b style="color:var(--fg)">${esc(s.name)}</b>${s.partNumber ? ' · ' + esc(s.partNumber) : ''}${s.price !== '' && s.price != null ? ` · $${money(s.price)} ${esc(s.currency || 'CAD')}` : ''}${(() => { const v = vendorRec(s.name); return v && (v.leadTimeMaxDays || v.leadTimeMinDays) ? ` · ${v.leadTimeMinDays || '?'}–${v.leadTimeMaxDays || '?'} days` : ''; })()}</div>`).join('')}</div>` : ''}
+  ${hasBom(p) ? `<h2>${p.isWeldment ? 'Weldment pieces' : 'BOM'}</h2><div class="card tree">${treeHTML(p, 1, 0)}</div>` : ''}
+  ${parents.length ? `<h2>Used in</h2><div class="card">${parents.map(([x, n]) => `<div class="ev"><button class="link q-${quality(x)}" data-go="part:${esc(x.id)}">${esc(label(x))}</button> ×${fmt(n)}</div>`).join('')}</div>` : ''}
+  <div class="row wrap"><button class="btn" data-share-part="${esc(p.id)}">Share in chat</button><button class="btn" data-act="label:${esc(p.id)}">Print label</button>
+    ${canEdit() ? `<button class="btn" data-go="edit:${esc(p.id)}">Edit</button><button class="btn" data-act="order:${esc(p.id)}">Order…</button>` : ''}</div>
+  ${recent.length ? `<h2>Recent moves</h2><div class="card">${recent.map(txLine).join('')}</div>` : ''}
+  ${canEdit() ? `<h2>Profile changes</h2><div class="card" id="pupd"><div class="hint">Loading…</div></div>` : ''}`;
 }
-function viewKits() {
-  const list = kits();
-  if (detail && detail.kind === 'kit') { const k = detail.adhoc || list.find(x => x.key === detail.id); if (k) return viewKit(k); detail = null; }
-  const projs = [...D.projects.values()].filter(p => !p.archived).sort((a, b) => (a.order || 0) - (b.order || 0));
-  return `<h1>Kits to pick</h1>
-  <div class="hint">Every part the build needs, through every BOM level, sorted by bin. Picks are logged as usage for the kit.</div>
-  <h2>Production orders</h2><div class="list">${list.map(k => { const need = kitNeeds(k.pid, k.units, k.config), got = pickedFor(k.key);
-      const lines = Object.keys(need).filter(id => kitLine(part(id))), done = lines.filter(id => (got[id] || 0) >= need[id]).length;
-      return `<button class="item" data-kit="${esc(k.key)}" style="flex-direction:column;align-items:stretch;gap:8px">
-      <div class="row"><div class="grow"><div class="name">${esc(k.name)} × ${fmt(k.units)}</div><div class="hint">${esc(k.sub)}</div></div>
-      ${lines.length && done === lines.length ? '<span class="chip good">Kit complete</span>' : `<span class="chip info">${done}/${lines.length} picked</span>`}</div>
-      <div class="bar"><i style="width:${lines.length ? Math.round(100 * done / lines.length) : 0}%"></i></div></button>`; }).join('')
-    || '<div class="empty">No open production orders. Build a kit for a project below.</div>'}</div>
-  <h2>Kit for a project</h2><div class="card"><div class="row" style="flex-wrap:wrap;gap:8px">
-    <select id="kp" aria-label="Project" style="flex:1;min-width:0;border:1px solid var(--line);border-radius:9px;background:var(--panel);padding:9px">${projs.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>
+function treeHTML(p, mult, depth) {
+  return (p.components || []).map(c => { const k = part(c.partId); if (!k) return '';
+    const n = (num(c.qty) || 1) * mult;
+    const head = `<span class="grow"><button class="link q-${quality(k)}" data-go="part:${esc(k.id)}">${esc(label(k))}</button></span><span class="muted" style="font-variant-numeric:tabular-nums">×${fmt(n)}</span>`;
+    return hasBom(k) && depth < 12 ? `<details><summary><span class="caret">▸</span>${head}</summary><div class="kids">${treeHTML(k, n, depth + 1)}</div></details>`
+      : `<div class="leaf"><span class="caret" style="width:14px"></span>${head}</div>`; }).join('');
+}
+function vEdit(p) {
+  if (!p) return '<div class="empty">That part was deleted.</div>';
+  const locs = [...D.locations.values()].sort((a, b) => locLabel(a.id).localeCompare(locLabel(b.id)));
+  return `<h1>Edit ${esc(p.name)}</h1><form id="editpart" class="card" style="display:grid;gap:10px">
+    <div class="field"><label for="e-name">Name</label><input id="e-name" value="${esc(p.name)}" required></div>
+    <div class="grid2"><div class="field"><label for="e-pn">Part number</label><input id="e-pn" value="${esc(p.partNumber || '')}"></div>
+      <div class="field"><label for="e-rev">Revision</label><input id="e-rev" value="${esc(p.revision || '')}"></div></div>
+    <div class="field"><label for="e-desc">Description</label><textarea id="e-desc" rows="2">${esc(p.description || '')}</textarea></div>
+    <div class="field"><label for="e-loc">Bin</label><select id="e-loc"><option value="">No bin</option>${locs.map(l => `<option value="${esc(l.id)}" ${String(p.locationId || '').split('::')[0] === l.id ? 'selected' : ''}>${esc(locLabel(l.id))}</option>`).join('')}</select></div>
+    <div class="grid2"><div class="field"><label for="e-rp">Reorder point</label><input id="e-rp" type="number" inputmode="decimal" value="${esc(p.reorderPoint ?? '')}"></div>
+      <div class="field"><label for="e-rq">Reorder qty</label><input id="e-rq" type="number" inputmode="decimal" value="${esc(p.reorderQty ?? '')}"></div></div>
+    <div class="grid2"><div class="field"><label for="e-cost">Unit cost</label><input id="e-cost" type="number" inputmode="decimal" step="0.01" value="${esc(p.unitCost ?? '')}"></div>
+      <div class="field"><label for="e-unit">Unit</label><input id="e-unit" value="${esc(p.unit || 'ea')}"></div></div>
+    <div class="field"><label for="e-notes">Notes</label><textarea id="e-notes" rows="3">${esc(p.notes || '')}</textarea></div>
+    <label class="toggle"><input type="checkbox" id="e-disc" ${p.discontinued ? 'checked' : ''}> Discontinued</label>
+    <div class="row"><button type="button" class="btn" data-back>Cancel</button><button class="btn primary" style="margin-left:auto">Save</button></div>
+    <div class="hint">Saved to the team server — Daedalus shows it right away. Files, BOM and suppliers are edited in Daedalus.</div></form>`;
+}
+
+// ---- Build: production orders · projects · kits
+function prodItem(o) {
+  const k = kitStats(kitOf(o));
+  return `<button class="item" data-go="prod:${esc(o.id)}" style="flex-direction:column;align-items:stretch;gap:7px">
+    <div class="row"><div class="grow"><div class="name">${esc(projectName(o.projectId) || 'Production order')} × ${fmt(num(o.qty) || 1)}</div>
+    <div class="hint">${[o.poNumber ? 'PO ' + o.poNumber : '', configLabel(o.projectId, o.config), o.dueDate ? 'due ' + o.dueDate : '', o.finishBy ? 'finish by ' + o.finishBy : ''].filter(Boolean).map(esc).join(' · ')}</div></div>
+    ${statusChip(o.status)}</div><div class="row" style="gap:8px"><div class="bar grow"><i style="width:${k.n ? Math.round(100 * k.done / k.n) : 0}%"></i></div><span class="hint">kit ${k.done}/${k.n}</span></div></button>`;
+}
+function kitOf(o) { return {key: 'prod:' + o.id, pid: o.projectId, units: num(o.qty) || 1, config: o.config || null, name: projectName(o.projectId) || 'Production order',
+  sub: (o.poNumber ? 'PO ' + o.poNumber + ' · ' : '') + (o.status || 'Not Started') + (o.dueDate ? ' · due ' + o.dueDate : '')}; }
+const kitLine = p => p && (p.type === 'fastener' || p.type === 'purchased' || (showMfg && p.type === 'manufactured' && !hasBom(p)));
+function kitStats(k) { const need = explode(k.pid, k.units, k.config), got = pickedFor(k.key);
+  const ids = Object.keys(need).filter(id => kitLine(part(id))); return {need, got, ids, n: ids.length, done: ids.filter(id => (got[id] || 0) >= need[id]).length}; }
+function vBuild() {
+  const seg = `<div class="seg"><button data-seg="build:prod" aria-pressed="${buildSeg === 'prod'}">Production</button><button data-seg="build:projects" aria-pressed="${buildSeg === 'projects'}">Projects</button></div>`;
+  if (buildSeg === 'projects') {
+    const projs = [...D.projects.values()].filter(p => !p.archived).sort((a, b) => (a.order || 0) - (b.order || 0));
+    return `<h1>Build</h1>${seg}<div class="list">${projs.map(pr => { const tl = topLevel(pr.id, null), ob = openProd().filter(o => o.projectId === pr.id);
+      return `<button class="item" data-go="project:${esc(pr.id)}"><div class="grow"><div class="name">${esc(pr.name)}</div>
+      <div class="hint">${tl.length} line${tl.length === 1 ? '' : 's'}${(pr.options || []).length ? ` · ${pr.options.length} option group${pr.options.length === 1 ? '' : 's'}` : ''}${pr.notes ? ' · ' + esc(pr.notes) : ''}</div></div>
+      ${ob.length ? `<span class="chip info">${ob.reduce((a, o) => a + (num(o.qty) || 1), 0)} in production</span>` : ''}</button>`; }).join('') || '<div class="empty">No projects yet.</div>'}</div>`;
+  }
+  const list = [...D.prod.values()].filter(o => showClosed || !['Complete', 'Cancelled'].includes(o.status))
+    .sort((a, b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999'));
+  return `<h1>Build</h1>${seg}<label class="toggle"><input type="checkbox" id="closed" ${showClosed ? 'checked' : ''}> Show complete and cancelled</label>
+  <div class="list">${list.map(prodItem).join('') || '<div class="empty">No open production orders.</div>'}</div>
+  <h2>Kit for a project</h2><div class="card"><div class="row wrap" style="gap:8px">
+    <select id="kp" class="sel" aria-label="Project">${[...D.projects.values()].filter(p => !p.archived).map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>
     <div class="qty"><input id="ku" type="number" inputmode="numeric" min="1" value="1" aria-label="Units"></div>
-    <button class="btn primary" data-adhoc>Open kit</button></div></div>`;
+    <button class="btn primary" data-act="adhoc">Open kit</button></div></div>`;
 }
-function kitLine(p) { return p && (p.type === 'fastener' || p.type === 'purchased' || (showMfg && p.type === 'manufactured' && !hasBom(p))); }
-function viewKit(k) {
-  const need = kitNeeds(k.pid, k.units, k.config), got = pickedFor(k.key);
-  const ids = Object.keys(need).filter(id => kitLine(part(id)))
-    .sort((a, b) => (locLabel(part(a).locationId) || 'zz').localeCompare(locLabel(part(b).locationId) || 'zz') || part(a).name.localeCompare(part(b).name));
-  const done = ids.filter(id => (got[id] || 0) >= need[id]).length;
-  return `<button class="back" data-back>‹ Kits</button>
-  <div class="card"><div class="row"><div class="grow"><h1 style="margin:0">${esc(k.name)} × ${fmt(k.units)}</h1><div class="hint">${esc(k.sub || 'Kit for the project')} · sorted by bin</div></div>
-  <div class="stock"><b>${done}/${ids.length}</b><span>lines picked</span></div></div><div class="bar" style="margin-top:10px"><i style="width:${ids.length ? Math.round(100 * done / ids.length) : 0}%"></i></div>
+function vProd(o) {
+  if (!o) return '<div class="empty">That order was deleted.</div>';
+  const k = kitStats(kitOf(o)), ev = (o.events || []).slice().reverse().slice(0, 25);
+  return `<div class="card"><div class="row"><div class="grow"><h1 style="margin:0">${esc(projectName(o.projectId) || 'Production order')} × ${fmt(num(o.qty) || 1)}</h1>
+    <div class="hint">${esc(configLabel(o.projectId, o.config) || 'Standard build')}</div></div>${statusChip(o.status)}</div>
+    <dl class="kv">${o.poNumber ? `<dt>Customer PO</dt><dd>${esc(o.poNumber)}</dd>` : ''}<dt>Ordered</dt><dd>${esc(o.orderDate || '—')}</dd><dt>Due</dt><dd>${esc(o.dueDate || '—')}</dd>
+    <dt>Finish by</dt><dd>${esc(o.finishBy || '—')}</dd>${o.fabStart || o.fabEnd ? `<dt>Fab</dt><dd>${esc(o.fabStart || '?')} → ${esc(o.fabEnd || '?')}</dd>` : ''}
+    ${o.finishStart || o.finishEnd ? `<dt>Finishing</dt><dd>${esc(o.finishStart || '?')} → ${esc(o.finishEnd || '?')}</dd>` : ''}${o.notes ? `<dt>Notes</dt><dd>${esc(o.notes)}</dd>` : ''}</dl></div>
+  ${canEdit() ? `<h2>Status</h2><div class="seg">${PROD.map(s => `<button data-status="${esc(s)}" aria-pressed="${(o.status || 'Not Started') === s}">${esc(s.replace('In Finishing', 'Finishing').replace('Not Started', 'Not started'))}</button>`).join('')}</div>
+    <div class="row"><div class="field grow"><label for="fb">Finish by</label><input id="fb" type="date" value="${esc(o.finishBy || '')}"></div><button class="btn small" data-act="finishby" style="align-self:flex-end">Set</button></div>` : ''}
+  <button class="item" data-go="kit:${esc(o.id)}"><div class="grow"><div class="name">Kit</div><div class="hint">${k.done}/${k.n} lines picked · sorted by bin</div></div><span class="chip ${k.n && k.done === k.n ? 'good' : 'info'}">${k.n && k.done === k.n ? 'Complete' : 'Pick'}</span></button>
+  <h2>Top level</h2><div class="card tree">${topLevel(o.projectId, o.config).map(([p, n]) => treeRow(p, n * (num(o.qty) || 1))).join('') || '<div class="empty">Nothing on this project.</div>'}</div>
+  <button class="btn" data-share-prod="${esc(o.id)}">Share in chat</button>
+  ${ev.length ? `<h2>History</h2><div class="card">${ev.map(e => `<div class="ev">${when(e.at)} · ${esc(e.by || '')} · ${esc(e.what || '')}</div>`).join('')}</div>` : ''}`;
+}
+function treeRow(p, n) {
+  const head = `<span class="grow"><button class="link q-${quality(p)}" data-go="part:${esc(p.id)}">${esc(label(p))}</button></span><span class="muted" style="font-variant-numeric:tabular-nums">×${fmt(n)}</span>`;
+  return hasBom(p) ? `<details><summary><span class="caret">▸</span>${head}</summary><div class="kids">${treeHTML(p, n, 0)}</div></details>`
+    : `<div class="leaf"><span class="caret" style="width:14px"></span>${head}</div>`;
+}
+function vProject(pr) {
+  if (!pr) return '<div class="empty">That project was deleted.</div>';
+  const tl = topLevel(pr.id, null), ob = [...D.prod.values()].filter(o => o.projectId === pr.id).sort((a, b) => (b.orderDate || '').localeCompare(a.orderDate || ''));
+  let w = 0, wk = 0, c = 0;
+  const roll = (p, key, seen = new Set()) => { const own = key === 'w' ? num(p.weightLb) : unitCost(p); if (own > 0) return own;
+    if (!hasBom(p) || seen.has(p.id)) return 0; seen.add(p.id); return p.components.reduce((a, x) => a + (part(x.partId) ? roll(part(x.partId), key, seen) * (num(x.qty) || 1) : 0), 0); };
+  tl.forEach(([p, n]) => { const pw = roll(p, 'w'); w += pw * n; wk += pw > 0; c += roll(p, 'c') * n; });
+  return `<div class="card"><h1 style="margin:0">${esc(pr.name)}</h1>${pr.notes ? `<div class="hint">${esc(pr.notes)}</div>` : ''}
+    <dl class="kv"><dt>Lines</dt><dd>${tl.length} top level</dd><dt>Weight</dt><dd>${w ? fmt(Math.round(w)) + ' lb' : '—'} <span class="muted">(${wk} of ${tl.length} weighed)</span></dd>
+    <dt>Approx. budget</dt><dd>${c ? '$' + money(c) + ' CAD' : '—'}</dd>${pr.modelSize ? `<dt>Size</dt><dd>${['x', 'y', 'z'].map(k => num(pr.modelSize[k])).sort((a, b) => b - a).map(v => fmt(Math.round(v))).join(' × ')} mm</dd>` : ''}</dl></div>
+  ${(pr.options || []).length ? `<h2>Options</h2><div class="card">${pr.options.map(g => `<div class="ev"><b style="color:var(--fg)">${esc(g.name)}</b> · ${g.kind === 'any' ? 'add-ons' : 'pick one'}<br>${(g.choices || []).map(ch => `${ch.default ? '● ' : '○ '}${esc(ch.name)}${(ch.lines || []).length ? ` (${ch.lines.length} part${ch.lines.length === 1 ? '' : 's'})` : ''}`).join(' · ')}</div>`).join('')}</div>` : ''}
+  <h2>Top level</h2><div class="card tree">${tl.map(([p, n]) => treeRow(p, n)).join('') || '<div class="empty">No parts on this project yet.</div>'}</div>
+  <div class="row wrap"><button class="btn primary" data-go="kit:proj:${esc(pr.id)}:1">Kit × 1</button><button class="btn" data-share-project="${esc(pr.id)}">Share in chat</button></div>
+  ${ob.length ? `<h2>Production</h2><div class="list">${ob.slice(0, 12).map(prodItem).join('')}</div>` : ''}`;
+}
+function kitFromId(id) {
+  if (id.startsWith('proj:')) { const [, pid, units] = id.split(':'); return {key: 'proj:' + pid + ':' + units, pid, units: num(units) || 1, config: null, name: projectName(pid), sub: 'Project kit'}; }
+  const o = D.prod.get(id); return o ? kitOf(o) : null;
+}
+function vKit(k) {
+  if (!k) return '<div class="empty">That kit is gone.</div>';
+  const s = kitStats(k), {need, got} = s;
+  const ids = s.ids.sort((a, b) => (locLabel(part(a).locationId) || 'zz').localeCompare(locLabel(part(b).locationId) || 'zz') || part(a).name.localeCompare(part(b).name));
+  return `<div class="card"><div class="row"><div class="grow"><h1 style="margin:0">${esc(k.name)} × ${fmt(k.units)}</h1><div class="hint">${esc(k.sub || 'Kit')} · sorted by bin</div></div>
+  <div class="stock"><b>${s.done}/${s.n}</b><span>lines picked</span></div></div><div class="bar" style="margin-top:10px"><i style="width:${s.n ? Math.round(100 * s.done / s.n) : 0}%"></i></div>
   <label class="toggle" style="margin-top:10px"><input type="checkbox" id="mfg" ${showMfg ? 'checked' : ''}> Include MFG parts</label></div>
-  <div class="card">${ids.map(id => { const p = part(id), n = need[id], g = got[id] || 0, left = Math.max(0, n - g), s = num(p.currentStock), ok = left <= 0;
-    return `<div class="kitline ${ok ? 'done' : ''}"><div class="grow"><div class="row" style="gap:6px;flex-wrap:wrap">${binTag(p)}<span class="name" style="font-weight:600">${esc(p.name)}</span></div>
-      <div class="hint">${p.partNumber ? esc(p.partNumber) + ' · ' : ''}Need ${fmt(n)} · picked ${fmt(g)} · ${fmt(s)} in stock</div></div>
-      <div>${ok ? '<span class="chip good">Picked</span>' : s <= 0 ? '<span class="chip bad">Short</span>' : s < left ? `<span class="chip warn">${fmt(s)} of ${fmt(left)}</span>` : ''}</div>
-      ${ok ? '' : `<div class="acts">${s > 0 ? `<button class="btn small primary" data-pick="${esc(id)}" data-qty="${Math.min(left, s)}">Pick ${fmt(Math.min(left, s))}</button>` : ''}
+  <div class="card">${ids.map(id => { const p = part(id), n = need[id], g = got[id] || 0, left = Math.max(0, n - g), st = num(p.currentStock), ok = left <= 0;
+    return `<div class="line ${ok ? 'done' : ''}"><div class="grow"><div class="row wrap" style="gap:6px">${binTag(p)}<span class="name" style="font-weight:600">${esc(p.name)}</span></div>
+      <div class="hint">${p.partNumber ? esc(p.partNumber) + ' · ' : ''}Need ${fmt(n)} · picked ${fmt(g)} · ${fmt(st)} in stock</div></div>
+      <div>${ok ? '<span class="chip good">Picked</span>' : st <= 0 ? '<span class="chip bad">Short</span>' : st < left ? `<span class="chip warn">${fmt(st)} of ${fmt(left)}</span>` : ''}</div>
+      ${ok || !canMove() ? '' : `<div class="acts">${st > 0 ? `<button class="btn small primary" data-pick="${esc(id)}" data-qty="${Math.min(left, st)}">Pick ${fmt(Math.min(left, st))}</button>` : ''}
         <button class="btn small" data-share-part="${esc(id)}">Ask in chat</button></div>`}</div>`; }).join('') || '<div class="empty">Nothing to pick for this kit.</div>'}</div>
   <button class="btn" data-share-kit>Share kit status in chat</button>`;
 }
-function viewReceive() {
-  const open = openOrders();
+
+// ---- Buy: reorder · on order (receive) · purchase orders
+function vBuy() {
+  const seg = `<div class="seg"><button data-seg="buy:reorder" aria-pressed="${buySeg === 'reorder'}">Reorder</button><button data-seg="buy:orders" aria-pressed="${buySeg === 'orders'}">On order</button><button data-seg="buy:po" aria-pressed="${buySeg === 'po'}">PO</button></div>`;
+  if (buySeg === 'orders') return `<h1>Buy</h1>${seg}${vReceive()}`;
+  if (buySeg === 'po') return `<h1>Buy</h1>${seg}${vPO()}`;
+  const rows = reorderRows(), by = {};
+  rows.forEach(r => (by[r.vendor || 'No vendor set'] = by[r.vendor || 'No vendor set'] || []).push(r));
+  return `<h1>Buy</h1>${seg}<div class="hint">At or below the reorder point, or short for open builds. Suggested quantities count what's already on order.</div>
+  ${Object.keys(by).sort((a, b) => (a === 'No vendor set') - (b === 'No vendor set') || a.localeCompare(b)).map(v => `<h2>${esc(v)} · ${by[v].length}</h2><div class="card">${by[v].map(r => `<div class="line">
+    <div class="grow"><div class="row wrap" style="gap:6px"><button class="link q-${quality(r.p)}" data-go="part:${esc(r.p.id)}">${esc(r.p.name)}</button>${stockChip(r.p)}</div>
+    <div class="hint">${r.p.partNumber ? esc(r.p.partNumber) + ' · ' : ''}${fmt(r.stock)} on hand · reorder at ${fmt(r.rp)}${r.need ? ' · builds need ' + fmt(r.need) : ''}${r.onOrder ? ' · ' + fmt(r.onOrder) + ' on order' : ''}</div></div>
+    <div class="stock"><b>${fmt(r.suggest)}</b><span>to order</span></div></div>`).join('')}
+    ${canEdit() && v !== 'No vendor set' && by[v].some(r => r.suggest > 0) ? `<button class="btn small primary" data-po-vendor="${esc(v)}" style="margin-top:8px">Create PO for ${esc(v)}</button>` : ''}</div>`).join('')
+    || '<div class="empty">Nothing to reorder.</div>'}`;
+}
+function vReceive() {
+  const open = [...D.orders.values()].filter(o => o.status === 'Ordered');
   const by = {}; open.forEach(o => { const k = (o.vendorName || 'No vendor') + (o.poNumber ? ' · PO ' + o.poNumber : ''); (by[k] = by[k] || []).push(o); });
-  return `<h1>Receive deliveries</h1><div class="hint">${canEdit() ? 'Find the vendor or PO on the packing slip and enter what arrived.' :
-      'Your account can record stock but not close orders — receive under Parts and tell the office, or ask for an editor account.'}</div>
-  ${Object.keys(by).sort().map(k => `<h2>${esc(k)}</h2><div class="card">${by[k].map(o => { const p = part(o.partId);
-    return `<div class="kitline"><div class="grow"><div class="row" style="gap:6px;flex-wrap:wrap">${p ? binTag(p) : ''}<span style="font-weight:600">${esc(p ? p.name : o.item || 'Item')}</span></div>
-      <div class="hint">${p && p.partNumber ? esc(p.partNumber) + ' · ' : ''}${fmt(num(o.qty))} ordered${o.expectedDate ? ' · due ' + esc(o.expectedDate) : ''}</div></div><div></div>
+  return `<div class="hint">${canEdit() ? 'Find the vendor or PO on the packing slip and enter what arrived.' :
+      "Your account can record stock but not close orders — receive under Parts and tell the office, or ask for an editor account."}</div>
+  ${Object.keys(by).sort().map(k => `<h2>${esc(k)}</h2><div class="card">${by[k].map(o => { const p = part(o.partId), late = o.expectedDate && o.expectedDate < today();
+    return `<div class="line"><div class="grow"><div class="row wrap" style="gap:6px">${p ? binTag(p) : ''}<span style="font-weight:600">${esc(p ? p.name : o.item || 'Item')}</span>${late ? '<span class="chip bad">Late</span>' : ''}</div>
+      <div class="hint">${p && p.partNumber ? esc(p.partNumber) + ' · ' : ''}${fmt(num(o.qty))} ordered${o.orderDate ? ' ' + esc(o.orderDate) : ''}${o.expectedDate ? ' · due ' + esc(o.expectedDate) : ''}${o.projectId ? ' · ' + esc(projectName(o.projectId)) : ''}</div></div><div></div>
       ${canEdit() ? `<div class="acts"><div class="qty"><input id="rq-${esc(o.id)}" type="number" inputmode="decimal" min="0" value="${num(o.qty)}" aria-label="Arrived"></div>
         <button class="btn small primary" data-recv="${esc(o.id)}">Receive</button></div>` : ''}</div>`; }).join('')}</div>`).join('')
     || '<div class="empty">Nothing on order right now.</div>'}`;
 }
+// purchase orders: the same layout and settings as Daedalus (Dashboard ▸ Company profile)
+const POSET = () => ({companyName: '', address: '', phone: '', email: '', website: '', logo: '', shipTo: '', footer: '', poPrefix: 'PO-', nextPo: 1001, fileTag: '', poTag: 'PO', currency: 'CAD', ...((SET.meta || {}).po || {})});
+const nextNumber = st => (st.nextPo === '' || st.nextPo == null) ? (st.poPrefix || '') : (st.poPrefix || '') + String(Math.floor(num(st.nextPo))).padStart(4, '0');
+function vendorBlock(v, name) {
+  if (!v) return name || '';
+  if ((v.poBlock || '').trim()) return v.poBlock.trim();
+  const city = [[v.city, v.province].filter(Boolean).join(', '), v.postalCode].filter(Boolean).join(' ');
+  const lines = [v.legalName || v.name, v.contactName, v.address, v.address2, city, v.country];
+  if (![v.address, v.city, v.country].some(x => (x || '').trim())) lines.push(v.phone, v.email);
+  return lines.filter(x => x && String(x).trim()).map(x => String(x).trim()).join('\n');
+}
+function shipTo(st) { return (st.shipTo || '').trim() || [st.companyName, ...(st.address || '').split('\n')].filter(x => x && x.trim()).join('\n'); }
+function poLine(p, qty, vendor) {
+  const s = suppliers(p).find(s => s.name.toLowerCase() === (vendor || '').toLowerCase()) || bestSupplier(p) || {};
+  return {partId: p.id, mpn: s.partNumber || '', description: [p.partNumber, p.name].filter(Boolean).join('\n'), qty, rate: s.price !== '' && s.price != null ? num(s.price) : 0};
+}
+function newPO(vendor, lines) {
+  const st = POSET(); const v = vendorRec(vendor);
+  po = {vendor: vendor || '', number: nextNumber(st), date: today(), job: '', vblock: vendorBlock(v, vendor), ship: shipTo(st), lines: lines || [], mark: true};
+}
+function vPO() {
+  const st = POSET();
+  if (!canEdit()) return '<div class="empty">Purchase orders need an editor or admin account.</div>';
+  if (!po) newPO('', []);
+  const vendors = [...D.vendors.values()].map(v => v.name).filter(Boolean).sort((a, b) => a.localeCompare(b));
+  const tot = po.lines.reduce((a, l) => a + num(l.qty) * num(l.rate), 0);
+  return `${st.companyName ? `<div class="hint">From <b>${esc(st.companyName)}</b> — company details, logo and PO numbers come from Daedalus ▸ Dashboard ▸ Company profile.</div>` :
+      '<div class="hint">Your company profile isn\'t set yet — set it in Daedalus ▸ Dashboard ▸ Company profile (name, address, logo, footer, PO numbers).</div>'}
+  <div class="card" style="display:grid;gap:10px">
+    <div class="field"><label for="po-v">Vendor</label><select id="po-v" class="sel"><option value="">Pick a vendor…</option>${vendors.map(v => `<option ${v === po.vendor ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>
+    <div class="grid2"><div class="field"><label for="po-n">P.O. No.</label><input id="po-n" value="${esc(po.number)}"></div><div class="field"><label for="po-d">Date</label><input id="po-d" type="date" value="${esc(po.date)}"></div></div>
+    <div class="field"><label for="po-j">Job (file name)</label><input id="po-j" value="${esc(po.job)}" placeholder="e.g. Vacuum System"></div>
+    <div class="grid2"><div class="field"><label for="po-vb">Vendor box</label><textarea id="po-vb" rows="5">${esc(po.vblock)}</textarea></div>
+      <div class="field"><label for="po-s">Ship to</label><textarea id="po-s" rows="5">${esc(po.ship)}</textarea></div></div></div>
+  <h2>Lines</h2><div class="card">${po.lines.map((l, i) => `<div class="line"><div class="grow" style="display:grid;gap:6px">
+      <textarea rows="2" data-pl="${i}:description" class="inp" aria-label="Description">${esc(l.description)}</textarea>
+      <div class="row wrap" style="gap:6px"><input class="inp" style="max-width:120px" data-pl="${i}:mpn" value="${esc(l.mpn)}" placeholder="MPN" aria-label="MPN">
+        <input class="inp" style="max-width:90px" type="number" inputmode="decimal" data-pl="${i}:qty" value="${esc(l.qty)}" aria-label="Qty">
+        <input class="inp" style="max-width:110px" type="number" inputmode="decimal" step="0.01" data-pl="${i}:rate" value="${esc(l.rate)}" aria-label="Rate"></div></div>
+      <div class="stock"><b style="font-size:15px">${money(num(l.qty) * num(l.rate))}</b><button class="btn small" data-pl-del="${i}" aria-label="Remove line">✕</button></div></div>`).join('') || '<div class="empty">No lines yet.</div>'}
+    <div class="row wrap" style="margin-top:8px;gap:8px"><button class="btn small" data-act="po-part">+ Part</button><button class="btn small" data-act="po-free">+ Line</button>
+      <div class="grow" style="text-align:right;font-weight:700">Total ${esc(st.currency || 'CAD')} ${money(tot)}</div></div></div>
+  <label class="toggle"><input type="checkbox" id="po-mark" ${po.mark ? 'checked' : ''}> Mark as ordered — add open part orders with this PO number</label>
+  <div class="row wrap"><button class="btn" data-act="po-reset">Start over</button><button class="btn primary" data-act="po-save" style="margin-left:auto">Save PDF / print</button></div>
+  <div class="hint">Save PDF opens the print sheet — pick "Save as PDF" (or Share ▸ Save to Files on iPhone).</div>`;
+}
+function poDoc(st, p) {
+  const lines = p.lines.filter(l => l.description || l.mpn), cur = st.currency || 'CAD';
+  const tot = lines.reduce((a, l) => a + num(l.qty) * num(l.rate), 0);
+  const co = [st.companyName, ...(st.address || '').split('\n'), st.phone, st.email, st.website].filter(x => x && String(x).trim());
+  const d = p.date ? new Date(p.date + 'T12:00:00') : new Date();
+  const dtxt = `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${String(d.getFullYear()).slice(2)}`;
+  const foot = (st.footer || '').split('\n').filter(x => x.trim()).slice(0, 3).join('\n');
+  return `<div class="pdoc"><div class="top"><div class="co">${st.logo ? `<img alt="" src="data:image/${st.logo.startsWith('iVBOR') ? 'png' : 'jpeg'};base64,${st.logo}">` : ''}${co.map(esc).join('<br>')}</div>
+    <div><div class="title">Purchase Order</div><table class="box" style="width:150pt;margin-top:8pt"><tr><th>Date</th><th>P.O. No.</th></tr><tr><td style="text-align:center">${dtxt}</td><td style="text-align:center">${esc(p.number)}</td></tr></table></div></div>
+    <div class="vs"><div><h4>Vendor</h4><pre>${esc(p.vblock)}</pre></div><div><h4>Ship To</h4><pre>${esc(p.ship)}</pre></div></div>
+    <table class="items"><tr><th style="width:12%">MPN</th><th>Description</th><th style="width:14%">Qty</th><th style="width:14%">Rate</th><th style="width:15%">Amount</th></tr>
+    ${lines.map((l, i) => `${i ? '<tr class="gap"><td></td><td></td><td></td><td></td><td></td></tr>' : ''}<tr><td>${esc(l.mpn)}</td><td>${esc(l.description).replace(/\n/g, '<br>')}</td><td class="r">${fmt(num(l.qty))}</td><td class="r">${money(l.rate)}</td><td class="r">${money(num(l.qty) * num(l.rate))}</td></tr>`).join('')}
+    </table><div class="tot"><b>Total</b><span>${esc(cur)} ${money(tot)}</span></div>${foot ? `<div class="foot">${esc(foot)}</div>` : ''}</div>`;
+}
+function fileName(st, p) {
+  const clean = s => String(s || '').trim().replace(/[^A-Za-z0-9.\-]+/g, '_').replace(/^_+|_+$/g, '');
+  const d = (p.date || today()).replace(/-/g, '').slice(2);
+  return [d, clean(p.vendor), clean(st.fileTag || (st.companyName || '').split(' ')[0]), clean(st.poTag || 'PO') + (p.number ? '_' + clean(p.number) : ''), clean(p.job)].filter(Boolean).join('_');
+}
+
+// ---- Chat
 function linkHTML(kind, id, lab) {
   const p = kind === 'part' ? part(id) : null;
   const cls = kind === 'part' ? 'q-' + quality(p) : kind === 'project' ? 'q-legendary' : kind === 'production' ? 'q-artifact' : 'q-common';
@@ -463,44 +955,136 @@ function linkHTML(kind, id, lab) {
 function bodyHTML(body) {
   let out = '', i = 0; body = body || '';
   for (const m of body.matchAll(LINK)) { out += esc(body.slice(i, m.index)); out += linkHTML(m[1], m[2], m[3]); i = m.index + m[0].length; }
-  return (out + esc(body.slice(i))).replace(/@(\w+)/g, (s, w) => `<b style="color:${w.toLowerCase() === (profile.name || '').split(/\s/)[0].toLowerCase() ? 'var(--warn)' : 'var(--accent)'}">@${w}</b>`);
+  const me = (profile.name || '').split(/\s/)[0].toLowerCase();
+  return (out + esc(body.slice(i))).replace(/@(\w+)/g, (s, w) => `<b style="color:${w.toLowerCase() === me ? 'var(--warn)' : 'var(--accent)'}">@${w}</b>`);
 }
-function viewChat() {
-  return `<h1>Team chat</h1><div class="hint">The same room as DIMS on the desktop. Tap a [link] to open it.</div>
-  <div class="chat" style="padding-bottom:${share.length ? 150 : 120}px">${chat.slice(-200).map(m => `<div class="msg ${m.by === profile.name ? 'me' : ''}">
-    <div class="bub">${bodyHTML(m.body)}</div><div class="meta">${esc(m.by)} · ${new Date(m.at).toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'})}</div></div>`).join('')
-    || '<div class="empty">No messages yet.</div>'}</div>
-  <div class="composer"><div class="in">${share.length ? `<div class="att">${share.map(t => `<span>[${esc(t.replace(LINK, '$3'))}]</span>`).join('')}<button class="link" data-clearshare style="font-size:12.5px;color:var(--muted)">clear</button></div>` : ''}
-    <form class="search" id="send"><input id="msg" placeholder="Message the team…" autocomplete="off" aria-label="Message" maxlength="3500"><button class="btn primary">Send</button></form></div></div>`;
+function vChat() {
+  const room = ROOM(), ub = unreadBy();
+  const list = ['general', ...rooms.map(r => r.id)];
+  const msgs = chat.filter(m => m.room === room).slice(-200);
+  return `<div class="row"><div class="chips grow">${list.map(r => `<button data-room="${esc(r)}" aria-pressed="${r === room}">${esc(roomTitle(r))}${ub[r] && r !== room ? ` (${ub[r]})` : ''}</button>`).join('')}</div>
+    <button class="btn small" data-act="newchat">+ New</button></div>
+  <div class="chat" style="padding-bottom:${share.length ? 150 : 120}px">${msgs.map(m => `<div class="msg ${m.mine ? 'me' : ''}">
+    <div class="bub">${bodyHTML(m.body)}</div><div class="meta">${esc(m.by)} · ${when(m.at)}</div></div>`).join('')
+    || `<div class="empty">No messages in ${esc(roomTitle(room))} yet.</div>`}</div>
+  <div class="composer"><div class="in">${share.length ? `<div class="att">${share.map(t => `<span>[${esc(t.replace(LINK, '$3'))}]</span>`).join('')}<button class="link" data-act="clearshare" style="font-size:12.5px;color:var(--muted)">clear</button></div>` : ''}
+    <form class="search" id="send"><input id="msg" placeholder="Message ${esc(roomTitle(room))}…" autocomplete="off" aria-label="Message" maxlength="3500"><button class="btn primary">Send</button></form></div></div>`;
 }
+function newChatSheet() {
+  const others = people.filter(p => p.user_id !== SES.user.id);
+  sheet(`<h1>New conversation</h1><div class="seg"><button data-ns="dm" aria-pressed="true">Direct message</button><button data-ns="group" aria-pressed="false">Group</button></div>
+    <div id="ns-group" hidden class="field"><label for="ns-name">Group name</label><input id="ns-name" placeholder="e.g. Shop floor"></div>
+    <div class="card">${others.map(p => `<label class="toggle" style="padding:6px 0"><input type="checkbox" value="${esc(p.user_id)}" class="ns-p"> ${esc(p.display_name || p.email)} <span class="muted">${esc(p.role || '')}</span></label>`).join('') || '<div class="empty">No one else has a DIMS account yet.</div>'}</div>
+    <div class="row"><button class="btn" data-act="closesheet">Cancel</button><button class="btn primary" data-act="ns-go" style="margin-left:auto">Start</button></div>`);
+}
+function sheet(html) { const s = document.getElementById('sheet'); s.innerHTML = `<div class="in" role="dialog" aria-modal="true">${html}</div>`; s.hidden = false; }
+function closeSheet() { const s = document.getElementById('sheet'); s.hidden = true; s.innerHTML = ''; }
 
+// ---------------------------------------------------------------------------------------------- render
+const TITLES = {home: 'Home', parts: 'Parts', build: 'Build', buy: 'Buy', chat: 'Chat'};
+function current() { return stack.length ? stack[stack.length - 1] : null; }
 function render() {
   const signed = !!(SES && D);
   document.getElementById('nav').hidden = !signed;
   document.getElementById('who').hidden = !signed;
   const v = document.getElementById('view');
-  if (!SES) { v.innerHTML = viewSignIn(render.err); render.err = ''; document.getElementById('hdr-sub').textContent = 'Floor app'; return; }
+  if (!SES) { v.innerHTML = vSignIn(render.err); render.err = ''; document.getElementById('hdr-sub').textContent = 'Mobile'; document.getElementById('hback').hidden = true; return; }
   if (!D) { v.innerHTML = '<div class="empty">Loading DIMS…</div>'; return; }
   document.getElementById('me').textContent = profile.name + (profile.role ? ' · ' + profile.role : '');
   drawTabs();
-  v.innerHTML = ({parts: viewParts, kits: viewKits, receive: viewReceive, chat: viewChat})[tab]();
-  document.getElementById('hdr-sub').textContent = ({parts: 'Find a part', kits: 'Kits', receive: 'Receiving', chat: 'Team chat'})[tab];
-  if (tab === 'chat') window.scrollTo(0, document.body.scrollHeight);
+  const c = current();
+  document.getElementById('hback').hidden = !c;
+  let html, sub = TITLES[tab];
+  if (c) {
+    const [kind, id] = [c.v, c.id];
+    html = kind === 'part' ? vPart(part(id)) : kind === 'edit' ? vEdit(part(id)) : kind === 'prod' ? vProd(D.prod.get(id))
+      : kind === 'project' ? vProject(D.projects.get(id)) : kind === 'kit' ? vKit(c.kit || kitFromId(id)) : kind === 'activity' ? vActivity() : '';
+    sub = {part: 'Part', edit: 'Edit part', prod: 'Production order', project: 'Project', kit: 'Kit', activity: 'Activity'}[kind] || sub;
+  } else html = ({home: vHome, parts: vParts, build: vBuild, buy: vBuy, chat: vChat})[tab]();
+  v.innerHTML = html;
+  document.getElementById('hdr-sub').textContent = sub;
+  if (c && c.v === 'part' && canEdit()) fillPartUpdates(c.id);
+  if (!c && tab === 'chat') { markSeen(); drawTabs(); window.scrollTo(0, document.body.scrollHeight); }
+}
+async function fillPartUpdates(id) {
+  const list = await loadAudit(id), box = document.getElementById('pupd'); if (!box) return;
+  box.innerHTML = list.slice(0, 10).map(u => `<div class="ev">${when(u.at)} · ${esc(u.by)} · ${esc(u.what)}${u.changes.length ? ': ' + u.changes.slice(0, 4).map(c => `${esc(c.f)} ${esc(c.o)} → ${esc(c.n)}`).join(', ') : ''}</div>`).join('')
+    || '<div class="hint">No changes in the last 30 days.</div>';
 }
 async function start() {
   render();
   try { await loadAll(); render(); clearInterval(pollT); pollT = setInterval(poll, 10000); }
-  catch (e) { if (e.code === 401) { render.err = e.message; SES = null; } else setBanner(e.message, true); render(); }
+  catch (e) { if (e.code === 401) { render.err = e.message; SES = null; LS.del('session'); } else setBanner(e.message, true); D = D || null; render(); }
 }
 
-// ---------------------------------------------------------------- events
+// ---------------------------------------------------------------------------------------------- scanning
+// Part labels carry a QR code (dims:part:<id>); vendor barcodes are looked up by part number / vendor part number.
+let scanStream = null, scanLoop = null, zx = null;
+function loadScript(src) { return new Promise((ok, bad) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => bad(new Error('Couldn\'t load the scanner')); document.head.appendChild(s); }); }
+function findByCode(code) {
+  const c = String(code || '').trim(); if (!c) return [];
+  const m = c.match(/^dims:part:(.+)$/i); if (m && part(m[1])) return [part(m[1])];
+  if (part(c)) return [part(c)];
+  const lc = c.toLowerCase();
+  return [...D.parts.values()].filter(p => [p.partNumber, p.qbPartNumber, ...suppliers(p).map(s => s.partNumber)].some(x => x && String(x).toLowerCase() === lc));
+}
+function onCode(code) {
+  stopScan();
+  const hits = findByCode(code);
+  if (hits.length === 1) { tab = 'parts'; stack = [{v: 'part', id: hits[0].id}]; render(); window.scrollTo(0, 0); toast('Found ' + hits[0].name); return; }
+  tab = 'parts'; stack = []; search = String(code).replace(/^dims:part:/i, ''); pfilter = 'all'; render();
+  toast(hits.length ? `${hits.length} parts match` : 'No part with that code — searching');
+}
+async function startScan() {
+  const box = document.getElementById('scan'), video = document.getElementById('video'), msg = document.getElementById('scanmsg');
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('This browser can\'t use the camera'); return; }
+  box.hidden = false; msg.textContent = 'Point the camera at a part label, barcode or QR code';
+  try { scanStream = await navigator.mediaDevices.getUserMedia({video: {facingMode: 'environment'}, audio: false}); }
+  catch (e) { box.hidden = true; toast('Camera not allowed — check the browser\'s camera permission'); return; }
+  video.srcObject = scanStream; await video.play().catch(() => {});
+  if ('BarcodeDetector' in window) {
+    const det = new window.BarcodeDetector();
+    const tick = async () => { if (!scanStream) return; try { const r = await det.detect(video); if (r && r.length) return onCode(r[0].rawValue); } catch (e) {} scanLoop = setTimeout(tick, 250); };
+    tick(); return;
+  }
+  try {
+    if (!window.ZXing) await loadScript('https://cdn.jsdelivr.net/npm/@zxing/library@0.20.0/umd/index.min.js');
+    zx = new window.ZXing.BrowserMultiFormatReader();
+    zx.decodeFromVideoElementContinuously ? zx.decodeFromVideoElementContinuously(video, r => { if (r) onCode(r.getText()); })
+      : zx.decodeFromVideoDevice(null, video, r => { if (r) onCode(r.getText()); });
+  } catch (e) { msg.textContent = e.message + ' — type the part number in Parts instead.'; }
+}
+function stopScan() {
+  clearTimeout(scanLoop); scanLoop = null;
+  if (zx) { try { zx.reset(); } catch (e) {} zx = null; }
+  if (scanStream) { scanStream.getTracks().forEach(t => t.stop()); scanStream = null; }
+  document.getElementById('scan').hidden = true;
+}
+async function printLabel(p) {
+  try {
+    if (!window.qrcode) await loadScript('https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js');
+    const qr = window.qrcode(0, 'M'); qr.addData('dims:part:' + p.id); qr.make();
+    const svg = qr.createSvgTag({cellSize: 4, margin: 0, scalable: true});
+    document.getElementById('print').innerHTML = `<div class="label">${svg}<div><b>${esc(p.partNumber || p.name)}</b><span>${esc(p.partNumber ? p.name : '')}</span><span>${esc(locLabel(p.locationId))}</span></div></div>`;
+    window.print();
+  } catch (e) { toast(e.message); }
+}
+
+// ---------------------------------------------------------------------------------------------- events
 async function run(btn, fn) {
   if (btn) btn.disabled = true;
   try { await fn(); } catch (e) { toast(e.message); } finally { if (btn) btn.disabled = false; }
 }
+function readPO() {
+  if (!po) return;
+  const g = id => document.getElementById(id);
+  if (g('po-n')) { po.number = g('po-n').value.trim(); po.date = g('po-d').value || today(); po.job = g('po-j').value; po.vblock = g('po-vb').value; po.ship = g('po-s').value; po.mark = g('po-mark').checked; }
+  document.querySelectorAll('[data-pl]').forEach(el => { const [i, f] = el.dataset.pl.split(':'); const l = po.lines[+i]; if (l) l[f] = (f === 'qty' || f === 'rate') ? num(el.value) : el.value; });
+}
 document.addEventListener('submit', async e => {
   e.preventDefault();
-  if (e.target.id === 'signin') {
+  const f = e.target;
+  if (f.id === 'signin') {
     const u = document.getElementById('srv-url').value.trim().replace(/\/+$/, ''), k = document.getElementById('srv-key').value.trim();
     if (u && k) { CFG = {url: u, key: k}; LS.set('server', CFG); }
     const email = document.getElementById('email').value.trim(); LS.set('email', email);
@@ -509,51 +1093,149 @@ document.addEventListener('submit', async e => {
     if (r.status !== 200) { render.err = (r.data && (r.data.error_description || r.data.msg)) || "Couldn't sign in"; render(); return; }
     setSession(r.data); start(); return;
   }
-  if (e.target.id === 'send') {
+  if (f.id === 'send') {
     const text = document.getElementById('msg').value.trim(); if (!text && !share.length) return;
-    const body = [text, ...share].filter(Boolean).join(' ');
-    run(e.target.querySelector('button'), async () => {
-      const res = await api('POST', '/rest/v1/dims_chat', {by_name: profile.name || 'shop app', channel: 'general', body}, {Prefer: 'return=representation'});
-      share = []; const r = res[0]; chat.push({id: r.id, at: Date.parse(r.at), by: r.by_name, body: r.body}); chatCursor = Math.max(chatCursor, Date.parse(r.at)); render();
+    const body = [text, ...share].filter(Boolean).join(' '), room = ROOM();
+    run(f.querySelector('button'), async () => {
+      const res = await api('POST', '/rest/v1/dims_chat', {by_name: profile.name || 'mobile', channel: room, body}, {Prefer: 'return=representation'});
+      share = []; const r = res[0]; chat.push({id: r.id, at: Date.parse(r.at), by: r.by_name, body: r.body, room, mine: true});
+      chatCursor = Math.max(chatCursor, Date.parse(r.at)); render();
+    });
+    return;
+  }
+  if (f.id === 'editpart') {
+    const g = id => document.getElementById(id).value, id = current().id;
+    const nOrBlank = v => v.trim() === '' ? null : num(v);
+    run(f.querySelector('.primary'), async () => {
+      const name = g('e-name').trim(); if (!name) throw new ApiError('Enter a name');
+      await patchRecord('parts', id, x => {
+        const loc = g('e-loc'), keepSec = String(x.locationId || '').split('::');
+        return {...x, name, partNumber: g('e-pn').trim(), revision: g('e-rev').trim(), description: g('e-desc').trim(),
+          locationId: loc ? (keepSec[0] === loc && keepSec[1] ? loc + '::' + keepSec[1] : loc) : null,
+          reorderPoint: nOrBlank(g('e-rp')), reorderQty: nOrBlank(g('e-rq')), unitCost: nOrBlank(g('e-cost')), unit: g('e-unit').trim() || 'ea',
+          notes: g('e-notes'), discontinued: document.getElementById('e-disc').checked, updatedAt: Date.now()};
+      });
+      stack.pop(); toast('Saved'); render();
     });
   }
 });
 document.addEventListener('input', e => {
   if (e.target.id === 'q') { search = e.target.value; const pos = e.target.selectionStart; render(); const n = document.getElementById('q'); n.focus(); n.setSelectionRange(pos, pos); }
 });
-document.addEventListener('change', e => { if (e.target.id === 'mfg') { showMfg = e.target.checked; LS.set('mfg', showMfg); render(); } });
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.id === 'mfg') { showMfg = t.checked; LS.set('mfg', showMfg); memo = {}; render(); }
+  if (t.id === 'closed') { showClosed = t.checked; render(); }
+  if (t.id === 'po-v') { readPO(); const v = vendorRec(t.value); po.vendor = t.value; po.vblock = vendorBlock(v, t.value); render(); }
+  if (t.matches && t.matches('[data-pl]')) { readPO(); render(); }
+});
 document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('[data-open]')) { e.preventDefault(); e.target.click(); } });
-document.getElementById('signout').addEventListener('click', signOut);
+document.getElementById('menu').addEventListener('click', () => sheet(`<h1>${esc(profile.name)}</h1><div class="hint">${esc(SES.user.email)} · ${esc(profile.role || 'viewer')}</div>
+  <button class="btn block" data-act="closesheet:activity">Activity log</button>
+  <div class="field"><label for="theme">Appearance</label><select id="theme" class="sel"><option value="">Match the phone</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
+  <button class="btn block" data-act="reload">Reload everything</button><button class="btn block danger" data-act="signout">Sign out</button>
+  <div class="hint">DIMS Mobile — the team's inventory on the same server as Daedalus. Add it to the home screen: Share ▸ Add to Home Screen (iPhone) or ⋮ ▸ Install app (Android).</div>
+  <button class="btn" data-act="closesheet">Close</button>`));
+document.getElementById('sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
+document.getElementById('sheet').addEventListener('change', e => { if (e.target.id === 'theme') { LS.set('theme', e.target.value); applyTheme(); } });
+function applyTheme() { const t = LS.get('theme', ''); if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; }
+document.getElementById('hback').addEventListener('click', () => { stack.pop(); render(); });
+document.getElementById('scanbtn').addEventListener('click', startScan);
+document.getElementById('scanclose').addEventListener('click', stopScan);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
 document.addEventListener('click', e => {
   const t = e.target.closest('button, [data-open]'); if (!t || !D) return;
   const d = t.dataset;
-  if (d.tab) { tab = d.tab; detail = null; if (tab === 'chat') unread = 0; render(); window.scrollTo(0, 0); return; }
-  if ('back' in d) { detail = null; render(); return; }
-  if (d.part) { detail = {kind: 'part', id: d.part}; render(); window.scrollTo(0, 0); return; }
-  if (d.kit) { detail = {kind: 'kit', id: d.kit}; render(); window.scrollTo(0, 0); return; }
-  if ('adhoc' in d) { const pid = document.getElementById('kp').value, units = Math.max(1, Math.floor(num(document.getElementById('ku').value) || 1));
-    if (!pid) return; detail = {kind: 'kit', id: 'proj:' + pid + ':' + units, adhoc: {key: 'proj:' + pid + ':' + units, pid, units, name: projectName(pid), sub: 'Project kit'}}; render(); window.scrollTo(0, 0); return; }
-  if (d.step) { const i = document.getElementById('mq'); i.value = Math.max(1, (num(i.value) || 1) + num(d.step)); return; }
-  if (d.move) { const p = part(detail.id), n = num(document.getElementById('mq').value);
+  if (d.tab) { tab = d.tab; LS.set('tab', tab); stack = []; render(); window.scrollTo(0, 0); return; }
+  if ('back' in d) { stack.pop(); render(); return; }
+  if (d.go) { const [v, ...rest] = d.go.split(':'); const id = rest.join(':'); closeSheet();
+    if (v === 'kit') { go({v: 'kit', id}); return; } go({v, id}); return; }
+  if (d.pf) { pfilter = d.pf; render(); return; }
+  if (d.seg) { const [k, val] = d.seg.split(':'); if (k === 'build') buildSeg = val; if (k === 'buy') { readPO(); buySeg = val; } if (k === 'act') { actSeg = val; if (val === 'updates') audit = null; } render(); return; }
+  if (d.step) { const i = document.getElementById('mq'); i.value = Math.max(0, (num(i.value) || 0) + num(d.step)); return; }
+  if (d.move) { const p = part(current().id), n = num(document.getElementById('mq').value);
+    if (d.move === 'count') {
+      const diff = n - num(p.currentStock); if (!diff) { toast('Count matches — nothing to change'); return; }
+      run(t, async () => { await record(p, diff < 0 ? 'usage' : 'receiving', Math.abs(diff), `Count: ${fmt(num(p.currentStock))} → ${fmt(n)}`); toast(`Counted ${fmt(n)}`); render(); }); return; }
     if (n <= 0) { toast('Enter a quantity'); return; }
     if (d.move === 'usage' && n > num(p.currentStock)) { toast(`Only ${fmt(num(p.currentStock))} on hand`); return; }
-    run(t, async () => { await record(p, d.move, n, 'Shop app'); toast(`${d.move === 'usage' ? 'Used' : 'Received'} ${fmt(n)} — ${fmt(num(p.currentStock))} on hand`); render(); }); return; }
-  if (d.pick) { const k = detail.adhoc || kits().find(x => x.key === detail.id), p = part(d.pick), n = num(d.qty);
+    run(t, async () => { await record(p, d.move, n, 'DIMS Mobile'); toast(`${d.move === 'usage' ? 'Used' : 'Received'} ${fmt(n)} — ${fmt(num(p.currentStock))} on hand`); render(); }); return; }
+  if (d.pick) { const c = current(), k = c.kit || kitFromId(c.id), p = part(d.pick), n = num(d.qty);
     run(t, async () => { await record(p, 'usage', n, `Kit: ${k.name} ×${k.units} [kit ${k.key}]`); toast(`Picked ${fmt(n)} × ${p.name}`); render(); }); return; }
   if (d.recv) { const o = D.orders.get(d.recv), n = num(document.getElementById('rq-' + d.recv).value);
     run(t, async () => { await receiveOrder(o, n); toast(`Received ${fmt(n)}`); render(); }); return; }
-  if (d.sharePart) { const p = part(d.sharePart); share.push(token('part', p.id, label(p))); tab = 'chat'; detail = null; unread = 0; render(); const m = document.getElementById('msg'); if (m) m.focus(); return; }
-  if ('shareKit' in d) { const k = detail.adhoc || kits().find(x => x.key === detail.id); const need = kitNeeds(k.pid, k.units, k.config), got = pickedFor(k.key);
-    const ids = Object.keys(need).filter(id => kitLine(part(id))), done = ids.filter(id => (got[id] || 0) >= need[id]).length;
-    share.push(token('project', k.pid, `${k.name} ×${fmt(k.units)} kit ${done}/${ids.length} picked`)); tab = 'chat'; detail = null; render(); return; }
-  if ('clearshare' in d) { share = []; render(); return; }
+  if (d.status) { const id = current().id, s = d.status;
+    run(t, async () => { await patchRecord('production-orders', id, x => { if ((x.status || 'Not Started') === s) return x;
+      return {...x, status: s, ...(s === 'Complete' ? {completedDate: today()} : {}), events: [...(x.events || []), {at: Date.now(), by: profile.name, what: `Status: ${s}`}], readBy: []}; });
+      toast('Status: ' + s); render(); }); return; }
+  if (d.room) { LS.set('room', d.room); tab = 'chat'; stack = []; render(); return; }
+  if (d.sharePart) { const p = part(d.sharePart); share.push(token('part', p.id, label(p))); tab = 'chat'; stack = []; render(); const m = document.getElementById('msg'); if (m) m.focus(); return; }
+  if (d.shareProject) { share.push(token('project', d.shareProject, projectName(d.shareProject))); tab = 'chat'; stack = []; render(); return; }
+  if (d.shareProd) { const o = D.prod.get(d.shareProd); share.push(token('production', o.id, `${projectName(o.projectId)} ×${fmt(num(o.qty) || 1)}${o.poNumber ? ' PO ' + o.poNumber : ''}`)); tab = 'chat'; stack = []; render(); return; }
+  if ('shareKit' in d) { const c = current(), k = c.kit || kitFromId(c.id), s = kitStats(k);
+    share.push(token('project', k.pid, `${k.name} ×${fmt(k.units)} kit ${s.done}/${s.n} picked`)); tab = 'chat'; stack = []; render(); return; }
+  if (d.poVendor) { const rows = reorderRows().filter(r => (r.vendor || '') === d.poVendor && r.suggest > 0);
+    newPO(d.poVendor, rows.map(r => poLine(r.p, r.suggest, d.poVendor))); buySeg = 'po'; tab = 'buy'; stack = []; render(); window.scrollTo(0, 0); return; }
+  if (d.plDel != null && d.plDel !== undefined && t.hasAttribute('data-pl-del')) { readPO(); po.lines.splice(+d.plDel, 1); render(); return; }
   if (d.open) { const [kind, id] = d.open.split(':');
-    if (kind === 'part' && part(id)) { tab = 'parts'; detail = {kind: 'part', id}; render(); window.scrollTo(0, 0); }
-    else if (kind === 'project') { tab = 'kits'; detail = {kind: 'kit', id: 'proj:' + id + ':1', adhoc: {key: 'proj:' + id + ':1', pid: id, units: 1, name: projectName(id), sub: 'Project kit'}}; render(); }
-    else toast('Open that one in DIMS on the desktop'); return; }
+    if (kind === 'part' && part(id)) { tab = 'parts'; stack = [{v: 'part', id}]; render(); window.scrollTo(0, 0); }
+    else if (kind === 'project' && D.projects.get(id)) { tab = 'build'; stack = [{v: 'project', id}]; render(); window.scrollTo(0, 0); }
+    else if (kind === 'production' && D.prod.get(id)) { tab = 'build'; stack = [{v: 'prod', id}]; render(); window.scrollTo(0, 0); }
+    else if (kind === 'location') { tab = 'parts'; stack = []; search = id; render(); }
+    else toast('Open that one in Daedalus'); return; }
+  if (d.ns) { document.querySelectorAll('[data-ns]').forEach(b => b.setAttribute('aria-pressed', String(b === t))); document.getElementById('ns-group').hidden = d.ns !== 'group'; return; }
+  if (d.act) {
+    const [a, arg] = [d.act.split(':')[0], d.act.split(':').slice(1).join(':')];
+    if (a === 'scan') { startScan(); return; }
+    if (a === 'goBuy') { tab = 'buy'; buySeg = arg; stack = []; render(); return; }
+    if (a === 'goBuild') { tab = 'build'; buildSeg = arg; stack = []; render(); return; }
+    if (a === 'adhoc') { const pid = document.getElementById('kp').value, units = Math.max(1, Math.floor(num(document.getElementById('ku').value) || 1)); if (pid) go({v: 'kit', id: `proj:${pid}:${units}`}); return; }
+    if (a === 'label') { printLabel(part(arg)); return; }
+    if (a === 'order') { const p = part(arg), b = bestSupplier(p) || suppliers(p)[0], v = b ? b.name : '';
+      newPO(v, [poLine(p, Math.max(1, num(p.reorderQty) || 1), v)]); tab = 'buy'; buySeg = 'po'; stack = []; render(); window.scrollTo(0, 0); return; }
+    if (a === 'finishby') { const id = current().id, val = document.getElementById('fb').value;
+      run(t, async () => { await patchRecord('production-orders', id, x => ({...x, finishBy: val || null, events: [...(x.events || []), {at: Date.now(), by: profile.name, what: val ? `Finish by ${val}` : 'Finish estimate cleared'}]})); toast('Saved'); render(); }); return; }
+    if (a === 'clearshare') { share = []; render(); return; }
+    if (a === 'newchat') { newChatSheet(); return; }
+    if (a === 'closesheet') { closeSheet(); if (arg === 'activity') go({v: 'activity'}); return; }
+    if (a === 'reload') { closeSheet(); start(); return; }
+    if (a === 'signout') { closeSheet(); signOut(); return; }
+    if (a === 'ns-go') { const ids = [...document.querySelectorAll('.ns-p:checked')].map(x => x.value), group = !document.getElementById('ns-group').hidden;
+      run(t, async () => {
+        let id;
+        if (group) { const name = document.getElementById('ns-name').value.trim(); if (!name) throw new ApiError('Give the group a name'); if (!ids.length) throw new ApiError('Pick at least one person'); id = await newGroup(name, ids); }
+        else { if (ids.length !== 1) throw new ApiError('Pick one person for a direct message'); id = await openDM(ids[0]); }
+        closeSheet(); LS.set('room', id); tab = 'chat'; stack = []; render(); }); return; }
+    if (a === 'po-part') { readPO();
+      const words = prompt('Part name or number to add'); if (!words) return; const w = words.toLowerCase().split(/\s+/).filter(Boolean);
+      const hits = [...D.parts.values()].filter(p => !p.discontinued && w.every(x => (label(p) + ' ' + suppliers(p).map(s => s.partNumber || '').join(' ')).toLowerCase().includes(x)));
+      if (!hits.length) { toast('No part matches'); return; }
+      const mine = hits.filter(p => suppliers(p).some(s => s.name === po.vendor)), p = (mine[0] || hits[0]);
+      po.lines.push(poLine(p, Math.max(1, num(p.reorderQty) || 1), po.vendor)); render(); if (hits.length > 1) toast(`Added ${p.name} (${hits.length} matched)`); return; }
+    if (a === 'po-free') { readPO(); po.lines.push({partId: null, mpn: '', description: '', qty: 1, rate: 0}); render(); return; }
+    if (a === 'po-reset') { po = null; render(); return; }
+    if (a === 'po-save') { readPO();
+      const st = POSET(), lines = po.lines.filter(l => l.description || l.mpn);
+      if (!po.vendor) { toast('Pick the vendor'); return; } if (!po.number) { toast('Enter the P.O. number'); return; } if (!lines.length) { toast('Add at least one line'); return; }
+      run(t, async () => {
+        document.getElementById('print').innerHTML = poDoc(st, po);
+        const old = document.title; document.title = fileName(st, po); window.print(); document.title = old;
+        if (po.mark) {
+          const v = vendorRec(po.vendor), days = v ? num(v.leadTimeMaxDays || v.leadTimeMinDays) : 0;
+          for (const l of lines) if (l.partId && part(l.partId) && num(l.qty) > 0)
+            await insertRecord('part-orders', {id: uid(), partId: l.partId, qty: num(l.qty), orderDate: po.date, expectedDate: days ? addDays(po.date, days) : '',
+              status: 'Ordered', vendorName: po.vendor, projectId: null, poNumber: po.number, events: [{what: 'ordered', at: Date.now(), by: profile.name}]});
+        }
+        const pre = st.poPrefix || '', m = po.number.startsWith(pre) && /^\d+$/.test(po.number.slice(pre.length)) ? parseInt(po.number.slice(pre.length), 10) : null;
+        if (m != null && m >= num(st.nextPo)) await saveSetting('sync-meta', meta => ({...meta, po: {...(meta.po || {}), nextPo: m + 1}})).catch(() => {});
+        toast(po.mark ? `PO ${po.number} — parts marked as ordered` : `PO ${po.number} ready`); po = null; render();
+      }); return; }
+  }
 });
+window.addEventListener('afterprint', () => { document.getElementById('print').innerHTML = ''; });
+applyTheme();
 if (SES) start(); else render();
+window.__dims = {state: () => ({tab, stack, D, profile, rooms, chat, po}), findByCode, onCode, reorderRows, explode, topLevel, bomProjects};
 })();
 </script>
 </body>
