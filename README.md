@@ -81,7 +81,22 @@ settings are migrated on first launch.
 
 ## Install
 
-**Windows (recommended):** unzip, then double-click **`install.bat`**. It:
+**Windows installer (easiest):** download **`DaedalusSetup-<version>.exe`** from the
+[latest release](https://github.com/ayenn1214/daedalus/releases/latest) and run it. No Python needed — it brings its
+own (Python 3.11 with every package), installs for you only (no administrator rights; *Install for all users* is
+offered), and adds Start-menu and Desktop shortcuts (**Daedalus**, plus DIMS, Drawings, CAD Link and Setup check),
+opens `.daedalus` files from Explorer, and can set up Icarus's local AI (Ollama + a model) at the end. Updates arrive
+in the app as usual; an all-users copy updates by running the new installer. Uninstall from Settings ▸ Apps — your
+parts, settings and DIMS data stay. **`Daedalus-<version>-win64.zip`** is the same thing as a portable folder: unzip
+anywhere and run `Daedalus.exe`.
+
+Windows may warn that the installer is from an unknown publisher (it isn't code-signed yet): *More info ▸ Run anyway*.
+
+Building them yourself: `powershell -ExecutionPolicy Bypass -File packaging\build_windows.ps1` on Windows (Inno Setup
+6 for the installer); publishing a GitHub Release builds both and attaches them automatically
+(`.github/workflows/windows-release.yml`).
+
+**Windows from source:** unzip the source, then double-click **`install.bat`**. It:
 1. Finds or installs **Python 3.11 64-bit** for the current user. The sketch solver ships Windows wheels for 3.10/3.11 only.
 2. Builds `.venv`, installs the requirements and pre-compiles the code.
 3. Adds Desktop and Start-menu shortcuts.

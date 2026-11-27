@@ -1,0 +1,27 @@
+#include <winver.h>
+1 ICON "daedalus.ico"
+1 VERSIONINFO
+FILEVERSION @VER_COMMA@,0
+PRODUCTVERSION @VER_COMMA@,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "Daedalus"
+      VALUE "FileDescription", "Daedalus CAD"
+      VALUE "FileVersion", "@VER@"
+      VALUE "InternalName", "Daedalus"
+      VALUE "LegalCopyright", "GPL-3.0-or-later"
+      VALUE "OriginalFilename", "Daedalus.exe"
+      VALUE "ProductName", "Daedalus"
+      VALUE "ProductVersion", "@VER@"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

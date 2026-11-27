@@ -748,9 +748,50 @@ def _compute_extra(page, lay, window, sd):
                        compute.info(refresh=True) else None))
     row.addStretch(1)
     lay.addLayout(row)
-    lay.addWidget(_note("Graphics card (NVIDIA, CUDA): <code>pip install numba-cuda[cu12]</code> for flow, "
-                        "<code>pip install cupy-cuda12x</code> for structural solves. Faster CPU solves: "
-                        "<code>pip install pypardiso</code>. Flow already uses every CPU core."))
+    def install(pkgs, what):
+        from PySide6.QtWidgets import QMessageBox, QProgressDialog
+        from PySide6.QtCore import QTimer
+        import subprocess
+        import threading
+        from ..claude_link import console_python
+        if QMessageBox.question(page, "Compute", f"Download and install {what} ({' '.join(pkgs)})? This can take "
+                                "a few minutes.") != QMessageBox.Yes:
+            return
+        dlg = QProgressDialog(f"Installing {what}…", None, 0, 0, page)
+        dlg.show()
+        res = {}
+
+        def run():
+            r = subprocess.run([console_python(), "-m", "pip", "install", "--only-binary=:all:", *pkgs],
+                               capture_output=True, text=True, **({"creationflags": 0x08000000} if os.name == "nt"
+                                                                  else {}))
+            res["r"] = r
+        threading.Thread(target=run, daemon=True).start()
+        t = QTimer(dlg)
+
+        def tick():
+            if "r" in res:
+                t.stop()
+                dlg.close()
+                r = res["r"]
+                if r.returncode:
+                    QMessageBox.warning(page, "Compute", (r.stderr or r.stdout)[-1500:])
+                else:
+                    compute.info(refresh=True)
+                    lab.setText(compute.summary().replace("\n", "<br>"))
+                    QMessageBox.information(page, "Compute", f"{what} installed — restart Daedalus to use it.")
+        t.timeout.connect(tick)
+        t.start(300)
+    row2 = QHBoxLayout()
+    row2.addWidget(_btn("Install graphics-card support", lambda: install(["numba-cuda[cu12]", "cupy-cuda12x"],
+                                                                          "CUDA support"),
+                        tip="NVIDIA graphics card with a current driver: CUDA flow + GPU structural solves"))
+    row2.addWidget(_btn("Install faster CPU solver", lambda: install(["pypardiso"], "the PARDISO solver"),
+                        tip="Intel MKL PARDISO: structural / thermal solves on every core"))
+    row2.addStretch(1)
+    lay.addLayout(row2)
+    lay.addWidget(_note("Flow already uses every CPU core. The graphics card needs an NVIDIA card and driver; the "
+                        "buttons install into Daedalus's own Python."))
 
 
 def _advanced_extra(page, lay, window, sd):

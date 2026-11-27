@@ -19,6 +19,10 @@ $Root = $PSScriptRoot
 $Venv = Join-Path $Root ".venv"
 $VPy = Join-Path $Venv "Scripts\python.exe"
 $VPyw = Join-Path $Venv "Scripts\pythonw.exe"
+if (Test-Path (Join-Path $Root "runtime\python.exe")) {      # installed by DaedalusSetup: its own Python
+    $VPy = Join-Path $Root "runtime\python.exe"
+    $VPyw = Join-Path $Root "runtime\pythonw.exe"
+}
 $PyVer = "3.11.9"
 $PyUrl = "https://www.python.org/ftp/python/$PyVer/python-$PyVer-amd64.exe"
 $OllamaUrl = "https://ollama.com/download/OllamaSetup.exe"

@@ -20,6 +20,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -96,7 +97,10 @@ def latest(repo: str = DEFAULT_REPO, channel: str = "releases", token: str | Non
         r = _get(f"{API}/repos/{repo}/releases/latest", token)
         tag = r["tag_name"]
         notes, url = r.get("body") or "", r.get("html_url", "")
+        setup = next((a.get("browser_download_url") for a in r.get("assets") or []
+                      if re.fullmatch(r"DaedalusSetup-[\d.]+\.exe", a.get("name", ""))), "")
     except UpdateError:
+        setup = ""
         tags = _get(f"{API}/repos/{repo}/tags", token)
         if not tags:
             raise UpdateError("The repo has no releases or tags yet")
@@ -111,7 +115,40 @@ def latest(repo: str = DEFAULT_REPO, channel: str = "releases", token: str | Non
     except UpdateError:
         pass
     return {"version": version, "ref": tag, "commit": "", "channel": "releases", "notes": notes, "url": url,
-            "tag": tag, "zip": f"https://codeload.github.com/{repo}/zip/refs/tags/{tag}"}
+            "tag": tag, "zip": f"https://codeload.github.com/{repo}/zip/refs/tags/{tag}", "setup": setup}
+
+
+def writable(target: Path | None = None) -> bool:
+    """Can this process change the install's files? (No for an all-users install in Program Files.)"""
+    t = Path(target or root()) / "daedalus"
+    try:
+        fd, p = tempfile.mkstemp(prefix=".write-test-", dir=t)
+        os.close(fd)
+        os.remove(p)
+        return True
+    except OSError:
+        return False
+
+
+def installed_by_setup() -> bool:
+    return (root() / "runtime").is_dir() and build_info().get("kind") == "installer"
+
+
+def download_setup(info: dict, token: str | None = None) -> Path:
+    """The release's installer (for installs this process can't write: run it, it asks for admin)."""
+    if not info.get("setup"):
+        raise UpdateError("This release has no installer to download — get it from the Releases page")
+    data = _get(info["setup"], token, raw=True, timeout=1800)
+    out = Path(tempfile.mkdtemp(prefix="daedalus-setup-")) / Path(urllib.parse.urlparse(info["setup"]).path).name
+    out.write_bytes(data)
+    return out
+
+
+def run_setup(path: Path):
+    """Start the installer (normal wizard; it closes Daedalus and offers to start it again)."""
+    flags = 0x00000008 | 0x00000200 if os.name == "nt" else 0
+    subprocess.Popen([str(path), "/SP-", "/CLOSEAPPLICATIONS"], creationflags=flags, close_fds=True,
+                     start_new_session=os.name != "nt")
 
 
 _ROW = re.compile(r"^\|\s*\**\s*(\d+(?:\.\d+)+)\s*\**\s*\|\s*(.+?)\s*\|\s*$")
@@ -278,7 +315,8 @@ def _apply(stage, target, old_version, partial=False):
     import shutil as sh
     from pathlib import Path as P
     stage, target = P(stage), P(target)
-    keep = {".venv", ".git", ".update", "daedalus.ico", "__pycache__", ".pytest_cache"}
+    keep = {".venv", ".git", ".update", "daedalus.ico", "__pycache__", ".pytest_cache", "runtime", "Daedalus.exe",
+            "Daedalus-cli.exe"}
     backup = target / ".update" / f"backup-{old_version}"
     new_files = {p.relative_to(stage) for p in stage.rglob("*") if p.is_file()
                  and not any(part in keep for part in p.relative_to(stage).parts)

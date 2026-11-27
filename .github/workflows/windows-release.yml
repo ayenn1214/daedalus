@@ -1,0 +1,35 @@
+name: windows-release
+# Publishing a GitHub Release (tag vX.Y.Z) builds the Windows installer and the portable zip and attaches them to
+# the release. "Run workflow" (Actions tab) builds them from any branch / tag as downloadable artifacts.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || github.ref }}
+      - name: Build installer and zip
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File packaging\build_windows.ps1
+      - name: Keep the files (Actions artifacts)
+        uses: actions/upload-artifact@v4
+        with:
+          name: daedalus-windows
+          path: build/out/*
+          retention-days: 14
+          compression-level: 0
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" (Get-ChildItem build/out/*).FullName --clobber

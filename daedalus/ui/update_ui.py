@@ -240,6 +240,18 @@ class UpdateDialog(QDialog):
         prog.setWindowModality(Qt.WindowModal)
         prog.show()
 
+        if not cur["git"] and not U.writable():         # all-users install: the installer updates it (admin)
+            def got(res):
+                prog.close()
+                if isinstance(res, Exception):
+                    return QMessageBox.warning(self, "Update", f"{res}\n\nThis copy is installed for all users, so "
+                                               "updates come as a new installer (it asks for administrator rights).")
+                self.accept()
+                U.run_setup(res)
+                win.close()
+            self._t = _in_thread(lambda: U.download_setup(self.info, token), got)
+            return
+
         if cur["git"]:
             def done(res):
                 prog.close()
