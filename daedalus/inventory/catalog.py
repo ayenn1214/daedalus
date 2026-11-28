@@ -71,8 +71,12 @@ def _ssl_context(cert: str, cert_password: str) -> ssl.SSLContext:
     if not p.exists():
         raise CatalogError(f"Client certificate not found: {cert}")
     if p.suffix.lower() in (".pfx", ".p12"):
-        from cryptography.hazmat.primitives import serialization
-        from cryptography.hazmat.primitives.serialization import pkcs12
+        try:
+            from cryptography.hazmat.primitives import serialization
+            from cryptography.hazmat.primitives.serialization import pkcs12
+        except ImportError:
+            raise CatalogError("Opening a .pfx certificate needs the 'cryptography' package — run Help ▸ Setup "
+                               "check (or pip install cryptography)") from None
         try:
             key, crt, extra = pkcs12.load_key_and_certificates(p.read_bytes(),
                                                                 (cert_password or "").encode() or None)

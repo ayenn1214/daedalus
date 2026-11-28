@@ -16,4 +16,5 @@ qtawesome>=1.3
 pywin32>=306; sys_platform == "win32"
 pypdf>=4.0
 reportlab>=4.0
+cryptography>=42.0        # McMaster-Carr API client certificate (.pfx)
 Pillow>=10.0
