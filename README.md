@@ -9,7 +9,7 @@ Parametric desktop CAD with an AI modelling copilot.<br>
 Python · Qt (PySide6) · OpenCASCADE (build123d / OCP) · VTK
 </p>
 
-<p align="center"><b>v3.0.44</b> · Windows (also runs on Linux/macOS) · <a href="#version-history">Version history</a></p>
+<p align="center"><b>v3.0.45</b> · Windows (also runs on Linux/macOS) · <a href="#version-history">Version history</a></p>
 
 <p align="center"><img src="docs/screenshot.png" width="860" alt="Daedalus main window"></p>
 
@@ -658,6 +658,7 @@ Daedalus's own. No SolidWorks code, icons, assets or trade dress are used — do
 
 | Version | Highlights |
 |---|---|
+| **3.0.45** | Fix: the cryptography package is now a requirement (McMaster-Carr client certificates; GitHub test runs pass again) — existing installs get it with this update · Catalog lookup says to run Setup check if it's missing |
 | **3.0.44** | Icarus engines: Claude, ChatGPT and Gemini on your own plan (Claude Code, Codex, Gemini CLI), any OpenAI-compatible server (GPT, LM Studio, Jan, OpenRouter…), Ollama with any model (prompted tools, thinking, Models… manager) · Connect AI apps (ChatGPT desktop / Codex, Gemini CLI, Claude Code, LM Studio, Cursor, Windsurf, VS Code) · DIMS: request-for-quote emails and Quotes, McMaster-Carr catalog lookup and price refresh · Versions and release (check in, compare, review, revision letters, release package) · Microsoft 365: Teams alerts, OneDrive workbook pull / push · Accounting link (QuickBooks Online / Xero, off by default) · Compute: CUDA flow on NVIDIA graphics cards, multithreaded CPU, GPU / PARDISO solves |
 | **3.0.43** | Fix: Create PO… on fresh installs (reportlab and Pillow added to the requirements; existing installs get them with this update) · GitHub test runs no longer fail on a crash at shutdown after every test passed |
 | **3.0.42** | README brought up to date with every feature through 3.0.41: Claude Desktop and the CAD Link bridge, DIMS projects / orders / production / purchase orders / team chat, CFD through chosen openings, working drawings (sheet formats, dimensioning standards, sections, notes, drawing numbers), Settings, themes, Icarus on Ollama, PDF tools |
