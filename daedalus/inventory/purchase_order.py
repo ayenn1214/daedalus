@@ -200,7 +200,21 @@ def write_pdf(path, st: dict, po: dict):
         dtxt = d
     L, R = 36, W - 36
     cols = [L, 103.5, 326, 408, 491, R]                     # MPN | Description | Qty | Rate | Amount
-    t_top, t_bot = H - 247.5, H - 697.5
+    # the company block (logo + up to 7 lines) sets how far down the Vendor / Ship To boxes and the table start
+    logo, logo_h = None, 0.0
+    if st.get("logo"):
+        try:
+            logo = ImageReader(io.BytesIO(base64.b64decode(st["logo"])))
+            iw, ih = logo.getSize()
+            logo_h = 82.0 * ih / iw
+        except Exception:  # noqa: BLE001
+            logo = None
+    lead = 11.0
+    comp = company_lines(st)[:7]
+    comp_bottom = H - 36 - (logo_h + 4 if logo else 0) - 9 - max(0, len(comp) - 1) * lead - 4
+    dy = max(0.0, (H - 130) - (comp_bottom - 10))            # push down only when the block would reach the boxes
+    box_top, box_bot = H - 130 - dy, H - 239 - dy
+    t_top, t_bot = H - 247.5 - dy, H - 697.5
     row_h, band = 10.5, 7
 
     # paginate: each line takes its description lines + a shaded gap
@@ -221,18 +235,12 @@ def write_pdf(path, st: dict, po: dict):
         last = n == len(pages) - 1
         # logo + company
         y0 = H - 36
-        if st.get("logo"):
-            try:
-                img = ImageReader(io.BytesIO(base64.b64decode(st["logo"])))
-                iw, ih = img.getSize()
-                w = 82.0
-                c.drawImage(img, L + 2, y0 - w * ih / iw, w, w * ih / iw, mask="auto")
-                y0 -= w * ih / iw + 4
-            except Exception:  # noqa: BLE001
-                pass
+        if logo is not None:
+            c.drawImage(logo, L + 2, y0 - logo_h, 82.0, logo_h, mask="auto")
+            y0 -= logo_h + 4
         c.setFont("Times-Roman", 9)
-        for i, s in enumerate(company_lines(st)[:7]):
-            c.drawString(L + 3, y0 - 9 - i * 11.5, s)
+        for i, s in enumerate(comp):
+            c.drawString(L + 3, y0 - 9 - i * lead, s)
         c.setFont("Helvetica-Bold", 19)
         c.drawRightString(R - 4, H - 58, "Purchase Order")
         # Date / P.O. No.
@@ -250,7 +258,7 @@ def write_pdf(path, st: dict, po: dict):
         # Vendor / Ship To
         for (x0, x1, title, text, font) in ((L, 283, "Vendor", po.get("vendor") or "", "Helvetica"),
                                             (328, R, "Ship To", po.get("shipTo") or ship_to(st), "Times-Roman")):
-            top, bot = H - 130, H - 239
+            top, bot = box_top, box_bot
             c.rect(x0, bot, x1 - x0, top - bot)
             c.line(x0, top - 22, x1, top - 22)
             c.setFont("Helvetica", 8.5)
