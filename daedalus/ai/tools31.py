@@ -62,6 +62,39 @@ TOOLS31 = [
                                                "add_reference", "auto_mate"]},
          "name": S, "values": O, "names": A, "steps": {"type": "integer"}, "object": S, "ref": {},
          "mate_type": S}, "required": ["action"]}},
+    {"name": "configuration_tools",
+     "description": ("More configuration work. action derive (parent, name) | tree | options (name, part_number, "
+                     "pn_source document|configuration|custom, bom_children show|hide|promote, display_state, colors "
+                     "{obj: '#rrggbb'}, mass_override {mass_kg, center_of_mass}) | part_number (name) | bom (type parts|"
+                     "top|indented) | subassembly_bom (name, children, part_number) | publisher_set (fields [{label, "
+                     "target, kind number|list|checkbox, min, max, choices}]) | publisher_configure (values) | order "
+                     "(order: [names] | alpha | numeric | history) | rebuild_all (previews folder) | purge | "
+                     "save_copy (path, configurations) | defeature (name, remove [fillet, chamfer, thread, draft, hole], "
+                     "hole_below) | speedpak (name, keep_above_mm)."),
+     "input_schema": {"type": "object", "properties": {
+         "action": {"type": "string", "enum": ["derive", "tree", "options", "part_number", "bom", "subassembly_bom",
+                                               "publisher_set", "publisher_configure", "order", "rebuild_all",
+                                               "purge", "save_copy", "defeature", "speedpak"]},
+         "parent": S, "name": S, "part_number": S, "pn_source": S, "bom_children": S, "display_state": S,
+         "colors": O, "mass_override": O, "type": S, "children": S, "fields": A, "values": O, "order": {},
+         "previews": S, "path": S, "configurations": A, "remove": A, "hole_below": N, "keep_above_mm": N},
+         "required": ["action"]}},
+    {"name": "document_tools",
+     "description": ("Document-level tools. action mass (coordinate {origin, x, y}, override) — inertia tensor, "
+                     "principal axes | properties | set_properties (props, configuration) | property_form (fields "
+                     "to set, omit to read) | add_sensor (name, kind mass|volume|area|bbox|dimension|interference|"
+                     "clearance, op, limit, target, b) | sensors (check all) | save_template (name) | templates | "
+                     "naming (pattern '{prefix}-{n:04d}', prefix, start, folder) | next_name | subtype | "
+                     "search_files (folder, query, props) | where_used (folder, file) | pack_and_go (dest, prefix, "
+                     "suffix, zip_name, include_drawings_pdf)."),
+     "input_schema": {"type": "object", "properties": {
+         "action": {"type": "string", "enum": ["mass", "properties", "set_properties", "property_form", "add_sensor",
+                                               "sensors", "save_template", "templates", "naming", "next_name",
+                                               "subtype", "search_files", "where_used", "pack_and_go"]},
+         "coordinate": O, "override": O, "props": O, "configuration": S, "fields": A, "name": S, "kind": S,
+         "op": S, "limit": N, "target": S, "b": S, "pattern": S, "prefix": S, "start": {"type": "integer"},
+         "folder": S, "query": S, "file": S, "dest": S, "suffix": S, "zip_name": S,
+         "include_drawings_pdf": B}, "required": ["action"]}},
 ]
 
 
@@ -104,6 +137,10 @@ def run31(doc, name, args):
             return J({"ok": True, "path": W.cut_list_csv(d, args["path"])})
     if name == "assembly_tools":
         return _asm(d, args)
+    if name == "configuration_tools":
+        return _cfg(d, args)
+    if name == "document_tools":
+        return _doc(d, args)
     if name == "display_state":
         a = args["action"]
         if a == "list":
@@ -198,6 +235,88 @@ def _asm(d, g):
     if a == "holes":
         return J({"holes": [{k: (v.tolist() if hasattr(v, "tolist") else v) for k, v in h.items()}
                             for h in d.holes_on(g["object"])]})
+    return None
+
+
+def _cfg(d, g):
+    a = g["action"]
+    if a == "derive":
+        return J({"ok": True, "configuration": d.add_derived_configuration(g["parent"], g["name"], checkpoint=False)})
+    if a == "tree":
+        return J({"tree": d.derived_tree(), "order": d.config_order(), "active": d.active_config})
+    if a == "options":
+        c = d.set_config_options(g.get("name") or d.active_config, g.get("part_number"), g.get("pn_source"),
+                                 g.get("bom_children"), g.get("display_state"), g.get("colors"),
+                                 g.get("mass_override"), checkpoint=False)
+        return J({"ok": True, "options": {k: c.get(k) for k in ("bom", "display_state", "mass_override")}})
+    if a == "part_number":
+        return J({"part_number": d.config_part_number(g.get("name"))})
+    if a == "bom":
+        return J({"rows": d.bom_structured(g.get("type", "parts"))})
+    if a == "subassembly_bom":
+        d.set_subassembly_bom(g["name"], g.get("children", "show"), g.get("part_number"))
+        return J({"ok": True})
+    if a == "publisher_set":
+        d.set_publisher(g.get("fields") or [], checkpoint=False)
+        return J({"ok": True})
+    if a == "publisher_configure":
+        return J({"ok": True, "configuration": d.publish_configure(g.get("values") or {}, g.get("name"))})
+    if a == "order":
+        d.set_config_order(g.get("order") or "history")
+        return J({"order": d.config_order()})
+    if a == "rebuild_all":
+        return J({"configurations": d.rebuild_all_configurations(g.get("previews"))})
+    if a == "purge":
+        return J(d.purge_configuration_data())
+    if a == "save_copy":
+        return J({"ok": True, "path": d.save_copy(g["path"], g.get("configurations"))})
+    if a == "defeature":
+        return J({"ok": True, "suppressed": d.defeature(g.get("name", "Defeatured"),
+                                                        tuple(g.get("remove") or ("fillet", "chamfer", "thread")),
+                                                        float(g.get("hole_below", 0.0)), checkpoint=False)})
+    if a == "speedpak":
+        return J({"ok": True, "suppressed": d.speedpak(g.get("name", "SpeedPak"), float(g.get("keep_above_mm", 0.0)),
+                                                       checkpoint=False)})
+    return None
+
+
+def _doc(d, g):
+    a = g["action"]
+    if a == "mass":
+        return J(d.mass_properties_ex(g.get("coordinate"), g.get("override")))
+    if a == "properties":
+        return J({"properties": d.properties()})
+    if a == "set_properties":
+        return J({"ok": True, "properties": d.set_properties(g.get("props") or {}, g.get("configuration"),
+                                                             checkpoint=False)})
+    if a == "property_form":
+        if g.get("fields"):
+            d.set_property_form(g["fields"])
+        return J({"fields": d.property_form()})
+    if a == "add_sensor":
+        return J({"ok": True, "sensor": d.add_sensor(g["name"], g["kind"], g.get("op", ">"), float(g.get("limit", 0)),
+                                                     g.get("target"), g.get("b"), checkpoint=False)})
+    if a == "sensors":
+        return J({"sensors": d.check_sensors()})
+    if a == "save_template":
+        return J({"ok": True, "path": d.save_template(g["name"])})
+    if a == "templates":
+        return J({"templates": d.list_templates()})
+    if a == "naming":
+        d.set_naming(g.get("pattern", "{prefix}-{n:04d}"), g.get("prefix", "P"), int(g.get("start", 1)),
+                     g.get("folder", ""))
+        return J({"ok": True, "next": d.next_file_name(consume=False)})
+    if a == "next_name":
+        return J({"name": d.next_file_name()})
+    if a == "subtype":
+        return J({"subtype": d.subtype()})
+    if a == "search_files":
+        return J({"files": d.search_files(g["folder"], g.get("query", ""), **(g.get("props") or {}))})
+    if a == "where_used":
+        return J({"used_in": d.where_used(g["folder"], g["file"])})
+    if a == "pack_and_go":
+        return J(d.pack_and_go(g["dest"], g.get("prefix", ""), g.get("suffix", ""), g.get("zip_name"),
+                               g.get("include_drawings_pdf", False)))
     return None
 
 

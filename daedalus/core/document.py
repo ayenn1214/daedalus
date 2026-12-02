@@ -22,6 +22,7 @@ from . import materials as matlib
 from .materials import Material
 from ..drawing.docmix import DrawingDocMixin
 from .asm31 import Asm31Mixin
+from .config31 import Config31Mixin
 from .doc_v28 import DEFAULT_CONFIG, V28Mixin
 
 MATERIALS = {m.name: m.density for m in matlib.LIBRARY}   # name -> density g/cm³ (back-compat)
@@ -170,7 +171,7 @@ def _owners_cached(body, tools, names):
     return memo[key]
 
 
-class Document(Asm31Mixin, V28Mixin, DrawingDocMixin):
+class Document(Config31Mixin, Asm31Mixin, V28Mixin, DrawingDocMixin):
     def __init__(self):
         self.features: list[Feature] = []
         self.rollback: int | None = None      # evaluate features[:rollback]
@@ -1437,6 +1438,10 @@ class Document(Asm31Mixin, V28Mixin, DrawingDocMixin):
                          "Description": getattr(o, "description", "") or "",
                          "Material": getattr(self.material_of(o.name), "name", "") if hasattr(self, "material_of") else "",
                          "File": Path(self.path).stem if self.path else "", "Date": _dt.date.today().isoformat()}
+            try:
+                ctx.props.update({k: str(v) for k, v in self.properties().items()})
+            except Exception:  # noqa: BLE001
+                pass
             for i in range(start_i, len(mine)):
                 f = mine[i]
                 if not (f.suppressed or f.layer in off):

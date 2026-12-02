@@ -1845,8 +1845,9 @@ class MainWindow(QMainWindow):
     def _tools_menu(self):
         """Tools menu (plugins, console, macros, integrations) + the plugins' own commands."""
         try:
-            from . import asm31_ui, tools_menu
+            from . import asm31_ui, cfg31_ui, tools_menu
             asm31_ui.build(self)
+            cfg31_ui.build(self)
             tools_menu.build(self)
             from .. import plugins
             plugins.attach_window(self)

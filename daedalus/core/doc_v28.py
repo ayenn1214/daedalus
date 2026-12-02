@@ -312,6 +312,9 @@ class V28Mixin:
                 return c
         raise FeatureError(f"No configuration '{name}'. Configurations: {self.config_names()}")
 
+    def _rcfg(self, name=None):
+        return self.resolved_config(name) if hasattr(self, "resolved_config") else self.config(name)
+
     def config_names(self) -> list:
         return [DEFAULT_CONFIG] + [c["name"] for c in self.configurations]
 
@@ -429,7 +432,7 @@ class V28Mixin:
         """The history as the active configuration + equations make it. Without either, the features
         themselves (no copies)."""
         self.eq_values, self.eq_errors = {}, {}
-        cfg = self.config() if self.active_config != DEFAULT_CONFIG else None
+        cfg = self._rcfg() if self.active_config != DEFAULT_CONFIG else None
         eqs = [e for e in self.equations if not e.get("suppressed")]
         if cfg is None and not eqs and not self.variables:
             return self.features
@@ -472,7 +475,7 @@ class V28Mixin:
         env, err = {}, {}
         for f in self.features:
             env.update(_numeric_params(f))
-        cfg = self.config() if self.active_config != DEFAULT_CONFIG else {"variables": {}}
+        cfg = self._rcfg() if self.active_config != DEFAULT_CONFIG else {"variables": {}}
         self._env_variables(cfg, env, err)
         return {k: env.get(k) for k in {**self.variables, **cfg.get("variables", {})}}
 
@@ -555,7 +558,7 @@ class V28Mixin:
     def config_material(self, obj: str | None = None):
         if self.active_config == DEFAULT_CONFIG:
             return None
-        c = self.config()
+        c = self._rcfg()
         if obj and obj in c.get("objects", {}) and c["objects"][obj].get("material"):
             return c["objects"][obj]["material"]
         return c.get("material")
