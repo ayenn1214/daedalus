@@ -441,7 +441,8 @@ NEW_TOOLS = [
          "section_type": {"type": "string"}, "path": {"type": "array"}}}},
     {"name": "set_drawing",
      "description": ("Drawing options {standard, units, decimals, text_height, dim_text_height, arrow, hidden_lines, "
-                     "center_marks, auto_dims, hole_callouts, bom, balloons, hatch_spacing, font, dxf_version, "
+                     "center_marks, auto_dims, dim_scheme overall|ordinate (ordinate = every feature dimensioned from the "
+                     "lower-left corner with radius / slot / hole callouts, like a shop drawing), hole_callouts, bom, balloons, hatch_spacing, font, dxf_version, "
                      "dim_text aligned|unidirectional, leading_zero, decimal_sep, trailing_zeros, angle_format "
                      "decimal|dms, dual_units, material_hatch, section_fasteners, explode_lines}, title block fields "
                      "{title, company, number, material, drawn, drawn_date, checked, checked_date, approved, "

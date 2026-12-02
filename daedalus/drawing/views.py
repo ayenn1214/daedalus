@@ -317,9 +317,16 @@ def prim_bbox(prims):
         elif t == "poly":
             xs += [q[0] for q in p["pts"]]
             ys += [q[1] for q in p["pts"]]
-        elif t in ("circle", "arc"):
+        elif t == "circle":
             xs += [p["c"][0] - p["r"], p["c"][0] + p["r"]]
             ys += [p["c"][1] - p["r"], p["c"][1] + p["r"]]
+        elif t == "arc":                     # its ends and whichever quadrant points it passes — not the circle
+            cx, cy, r = p["c"][0], p["c"][1], p["r"]
+            a0 = p.get("a0", 0.0)
+            sw = (p.get("a1", 360.0) - a0) % 360 or 360.0
+            angs = [a0, a0 + sw] + [q for q in (0, 90, 180, 270, 360, 450, 540, 630) if a0 < q < a0 + sw]
+            xs += [cx + r * math.cos(math.radians(a)) for a in angs]
+            ys += [cy + r * math.sin(math.radians(a)) for a in angs]
         elif t == "hatch":
             for lp in p["loops"]:
                 xs += [q[0] for q in lp]
@@ -506,6 +513,8 @@ def auto_annotations(doc, view, opts: Options):
         return out
     sf = 1.0 / max(view.get("_scale", 1.0), 1e-9)     # sheet mm → view mm
     gap = 8 * sf
+    if opts.auto_dims and getattr(opts, "dim_scheme", "overall") == "ordinate" and not view.get("_break_shift"):
+        return out + feature_dims(doc, view, opts)
     if opts.auto_dims:
         bs = view.get("_break_shift") or {}
         hd = {"t": "dim", "kind": "h", "p1": [x0, y0], "p2": [x1, y0], "at": [(x0 + x1) / 2, y0 - gap], "auto": True}
@@ -560,6 +569,246 @@ def auto_annotations(doc, view, opts: Options):
             out.append({"t": "dim", "kind": "dia", "c": c["c"], "r": c["r"], "p1": p_edge, "p2": p_edge, "at": at,
                         "text": txt, "auto": True})
     return out
+
+
+# ------------------------------------------------- every-feature dimensions -----
+
+def _sweep(a):
+    return (a["a1"] - a["a0"]) % 360 or 360.0
+
+
+def _arc_mid(a):
+    m = math.radians(a["a0"] + _sweep(a) / 2)
+    return [a["c"][0] + a["r"] * math.cos(m), a["c"][1] + a["r"] * math.sin(m)], (math.cos(m), math.sin(m))
+
+
+def _arc_ends(a):
+    return [[a["c"][0] + a["r"] * math.cos(math.radians(x)), a["c"][1] + a["r"] * math.sin(math.radians(x))]
+            for x in (a["a0"], a["a1"])]
+
+
+def find_slots(arcs, lines, tol):
+    """Straight slots: two half-circle arcs of the same radius facing away from each other, joined by two lines
+    parallel to the line between their centres. → [{c1, c2, r, length (centre to centre), arcs, lines}]"""
+    semis = [a for a in arcs if abs(_sweep(a) - 180) < 2.0]
+    used, out = set(), []
+    for i, a in enumerate(semis):
+        if i in used:
+            continue
+        for j in range(i + 1, len(semis)):
+            b = semis[j]
+            if j in used or abs(a["r"] - b["r"]) > tol * 10:
+                continue
+            ax, ay = b["c"][0] - a["c"][0], b["c"][1] - a["c"][1]
+            L = math.hypot(ax, ay)
+            if L < tol * 10:
+                continue
+            ux, uy = ax / L, ay / L
+            (_pa, da), (_pb, db) = _arc_mid(a), _arc_mid(b)
+            if da[0] * ux + da[1] * uy > -0.9 or db[0] * ux + db[1] * uy < 0.9:
+                continue
+            nx, ny = -uy, ux
+            sides = []
+            for ln in lines:
+                for s in (1, -1):
+                    p0 = [a["c"][0] + nx * a["r"] * s, a["c"][1] + ny * a["r"] * s]
+                    p1 = [b["c"][0] + nx * a["r"] * s, b["c"][1] + ny * a["r"] * s]
+                    if (math.dist(ln["a"], p0) < tol * 20 and math.dist(ln["b"], p1) < tol * 20) or \
+                            (math.dist(ln["a"], p1) < tol * 20 and math.dist(ln["b"], p0) < tol * 20):
+                        sides.append(id(ln))
+            if len(sides) >= 2:
+                used.update((i, j))
+                out.append({"c1": a["c"], "c2": b["c"], "r": a["r"], "length": L, "arcs": (id(a), id(b)),
+                            "lines": set(sides)})
+                break
+    return out
+
+
+def _through(doc, view, pt, cache):
+    """Does a feature at view point pt go right through the part (along the view direction)?"""
+    key = (round(pt[0], 3), round(pt[1], 3))
+    if key in cache:
+        return cache[key]
+    ok = False
+    try:
+        d, u, r = (np.asarray(v, float) for v in view["_basis"])
+        c = np.asarray(view["center"], float)
+        shapes = [b for _n, b in _named_shapes(doc, view)]
+        P = c + r * pt[0] + u * pt[1]
+        from build123d import Vector
+        bb = _compound(shapes).bounding_box()
+        half = bb.diagonal / 2 + 1
+        ts = np.linspace(-half, half, 41)
+        ok = not any(s.is_inside(Vector(*(P + d * t)), 1e-4) for t in ts for s in shapes)
+    except Exception:  # noqa: BLE001
+        ok = False
+    cache[key] = ok
+    return ok
+
+
+def _spread(vals, gap):
+    """Label positions at least `gap` apart, each as near its own value as possible."""
+    order = sorted(range(len(vals)), key=lambda i: vals[i])
+    pos = [0.0] * len(vals)
+    prev = -1e18
+    for i in order:
+        pos[i] = max(vals[i], prev + gap)
+        prev = pos[i]
+    over = (pos[order[-1]] - vals[order[-1]]) / 2 if order else 0       # share the push both ways
+    if over > 0:
+        for i in order:
+            pos[i] -= over
+        prev = -1e18
+        for i in order:
+            pos[i] = max(pos[i], prev + gap)
+            prev = pos[i]
+    return pos
+
+
+def feature_dims(doc, view, opts: Options):
+    """Ordinate dimensions to every feature from the lower-left corner (edges, hole / slot / arc centres), centre
+    lines and marks, and callouts for radii, slots and holes — what a production drawing of a part carries.
+    Base views get both directions; projected views only the direction the base view can't show (thickness)."""
+    out = []
+    x0, y0, x1, y1 = view.get("_bbox", (0, 0, 0, 0))
+    sf = 1.0 / max(view.get("_scale", 1.0), 1e-9)
+    ext = max(x1 - x0, y1 - y0, 1e-6)
+    tol = ext * 1e-4 + 1e-6
+    prims = [p for p in view.get("_prims", []) if p.get("style") == "visible"]
+    lines = [p for p in prims if p["t"] == "line" and math.dist(p["a"], p["b"]) > tol * 5]
+    arcs = [p for p in prims if p["t"] == "arc"]
+    circles = view.get("_circles", [])
+    slots = find_slots(arcs, lines, tol)
+    slot_arcs = {i for s in slots for i in s["arcs"]}
+    slot_lines = {i for s in slots for i in s["lines"]}
+    free = [a for a in arcs if id(a) not in slot_arcs]
+    fillets = [a for a in free if _sweep(a) <= 95.0]
+    feats = [a for a in free if _sweep(a) > 95.0]
+    implied = set()                    # lines tangent to a feature arc: their position follows from the arc
+    for a in feats:
+        for e in _arc_ends(a):
+            for ln in lines:
+                for q, o in ((ln["a"], ln["b"]), (ln["b"], ln["a"])):
+                    if math.dist(q, e) < tol * 20:
+                        rx, ry = e[0] - a["c"][0], e[1] - a["c"][1]
+                        lx, ly = o[0] - q[0], o[1] - q[1]
+                        if abs(rx * lx + ry * ly) < 1e-3 * (math.hypot(rx, ry) * math.hypot(lx, ly) + 1e-12):
+                            implied.add(id(ln))
+    base = view["_primary"] if "_primary" in view else view.get("kind") in ("base", "flat")
+    axes = {"x", "y"}
+    if not base:                       # only the directions the main view doesn't dimension
+        cov = view.get("_covered") or []
+        _d, vu, vr = (np.asarray(q, float) for q in view["_basis"]) if view.get("_basis") else (None, None, None)
+        axes = set()
+        if vr is not None:
+            for name, w in (("x", vr), ("y", vu)):
+                if all(abs(float(np.dot(w, np.asarray(c, float)))) < 0.9 for c in cov):
+                    axes.add(name)
+    # where each ordinate starts (a point on the feature) — x positions with the y of the point, and vice versa
+    xs, ys = [(x0, y1), (x1, y1)], [(y0, x0), (y1, x0)]
+    for ln in lines:
+        if id(ln) in slot_lines or id(ln) in implied:
+            continue
+        (ax_, ay_), (bx_, by_) = ln["a"], ln["b"]
+        if abs(ax_ - bx_) < tol:
+            xs.append((ax_, max(ay_, by_)))
+        elif abs(ay_ - by_) < tol:
+            ys.append((ay_, min(ax_, bx_)))
+    for s in slots:
+        for c in (s["c1"], s["c2"]):
+            xs.append((c[0], c[1]))
+            ys.append((c[1], c[0]))
+    for c in circles:
+        xs.append((c["c"][0], c["c"][1]))
+        ys.append((c["c"][1], c["c"][0]))
+    for a in feats:
+        xs.append((a["c"][0], a["c"][1]))
+        ys.append((a["c"][1], a["c"][0]))
+
+    def dedupe(vals):
+        keep = []
+        for v, other in sorted(vals):
+            if keep and abs(v - keep[-1][0]) < tol * 50:
+                continue
+            keep.append((v, other))
+        return keep
+    gap = (opts.dim_text_height * 1.7) * sf
+    if "x" in axes:
+        xs = dedupe(xs)
+        line_y = y1 + 10 * sf
+        at_x = _spread([v for v, _o in xs], gap)
+        for (v, oy), ax in zip(xs, at_x):
+            out.append({"t": "dim", "kind": "ordinate", "axis": "x", "p1": [x0, y0], "p2": [v, oy],
+                        "at": [ax, line_y], "auto": True})
+    if "y" in axes:
+        ys = dedupe(ys)
+        line_x = x0 - 10 * sf
+        at_y = _spread([v for v, _o in ys], gap)
+        for (v, ox), ay in zip(ys, at_y):
+            out.append({"t": "dim", "kind": "ordinate", "axis": "y", "p1": [x0, y0], "p2": [ox, v],
+                        "at": [line_x, ay], "auto": True})
+    if not base:
+        return out
+    # centre lines and marks
+    cl = []
+    for s in slots:
+        (ax_, ay_), (bx_, by_) = s["c1"], s["c2"]
+        L = s["length"] or 1
+        ux, uy = (bx_ - ax_) / L, (by_ - ay_) / L
+        e = s["r"] + 2 * sf
+        cl.append(([ax_ - ux * e, ay_ - uy * e], [bx_ + ux * e, by_ + uy * e]))
+        for c in (s["c1"], s["c2"]):
+            cl.append(([c[0] + uy * e, c[1] - ux * e], [c[0] - uy * e, c[1] + ux * e]))
+    for a in feats:
+        e = a["r"] + 3 * sf
+        cx, cy = a["c"]
+        cl += [([cx - e, cy], [cx + e, cy]), ([cx, cy - e], [cx, cy + e])]
+    if opts.center_marks:
+        for c in circles:
+            e = c["r"] + 2 * sf
+            cx, cy = c["c"]
+            cl += [([cx - e, cy], [cx + e, cy]), ([cx, cy - e], [cx, cy + e])]
+    for a_, b_ in cl:
+        out.append({"t": "line", "a": a_, "b": b_, "style": "center", "auto": True})
+    # callouts on leaders, labels to the right of the view, spread so they don't overlap
+    callouts, cache = [], {}
+    by_r = {}
+    for a in feats + fillets:
+        by_r.setdefault(round(a["r"], 3), []).append(a)
+    for r_, grp in sorted(by_r.items(), key=lambda kv: -kv[0]):
+        a = max(grp, key=lambda q: _arc_mid(q)[0][0])
+        n = len(grp)
+        callouts.append((_arc_mid(a)[0], (f"{n}X " if n > 1 else "") + f"R{fmt(r_, opts)}"))
+    by_slot = {}
+    for s in slots:
+        by_slot.setdefault((round(2 * s["r"], 3), round(s["length"], 3)), []).append(s)
+    for (w, L), grp in by_slot.items():
+        s = max(grp, key=lambda q: max(q["c1"][0], q["c2"][0]))
+        c = s["c1"] if s["c1"][0] >= s["c2"][0] else s["c2"]
+        mid = [(s["c1"][0] + s["c2"][0]) / 2, (s["c1"][1] + s["c2"][1]) / 2]
+        thru = all(_through(doc, view, q, cache) for q in (mid,))
+        n = len(grp)
+        callouts.append(([c[0] + s["r"] * 0.7071, c[1] + s["r"] * 0.7071],
+                         (f"{n}X " if n > 1 else "") + f"{fmt(w, opts)} X {fmt(L, opts)} SLOT"
+                         + (" THRU" if thru else "")))
+    if callouts:
+        ys_ = _spread([p[1] for p, _t in callouts], gap * 1.2)
+        lx = x1 + 14 * sf
+        for (p, txt), ly in zip(callouts, ys_):
+            out.append({"t": "dim", "kind": "leader", "p1": p, "p2": p, "at": [lx, ly], "text": txt, "auto": True})
+    if opts.hole_callouts and circles:                     # holes: same callouts as before, with THRU
+        for d_ in auto_holes(doc, view, opts, sf):
+            c = d_.get("c")
+            if c and _through(doc, view, c, cache) and "THRU" not in d_["text"] and "↧" not in d_["text"]:
+                d_["text"] += " THRU"
+            out.append(d_)
+    return out
+
+
+def auto_holes(doc, view, opts, sf):
+    o = Options.from_dict({**opts.to_dict(), "auto_dims": False, "center_marks": False})
+    v = dict(view)
+    return [d for d in auto_annotations(doc, v, o) if d.get("kind") == "dia"]
 
 
 def _threads_in_view(doc, view):
@@ -659,9 +908,45 @@ def regenerate(doc, drawing: Drawing):
                 v["_prims"] = _clip_circle(par.get("_prims", []), dt["c"], dt["r"])
                 v["_bbox"] = prim_bbox(v["_prims"])
                 v["_circles"] = []
+        if getattr(opts, "dim_scheme", "overall") == "ordinate":
+            mark_primary(sheet.views)
         for v in sheet.views:
             v["_auto"] = auto_annotations(doc, v, opts) if v.get("annotate", True) else []
     return drawing
+
+
+ORTHO = ("base", "projected", "flat", "auxiliary")
+
+
+def mark_primary(views):
+    """Every-feature dimensioning: the orthographic view that shows the part best (most arcs, holes and outline)
+    carries the full set; the others only add the directions it can't show (thickness)."""
+    cands = [v for v in views if v.get("kind") in ORTHO and v.get("_basis") and
+             v.get("dir") not in ("iso", "dimetric", "trimetric", "oblique")]
+    for v in views:
+        v.pop("_primary", None)
+        v.pop("_covered", None)
+    if not cands:
+        return
+
+    def score(v):
+        pr = [p for p in v.get("_prims", []) if p.get("style") == "visible"]
+        curved = sum(1 for p in pr if p["t"] in ("arc", "circle"))
+        x0, y0, x1, y1 = v.get("_bbox", (0, 0, 0, 0))
+        return (curved, (x1 - x0) * (y1 - y0))
+    best = max(cands, key=score)
+    best["_primary"] = True
+    _d, u, r = best["_basis"]
+    covered = [list(r), list(u)]
+    for v in cands:
+        if v is best:
+            continue
+        v["_primary"] = False
+        v["_covered"] = [list(c) for c in covered]
+        _vd, vu, vr = v["_basis"]                 # what this view adds isn't repeated by the next one
+        for w in (vr, vu):
+            if all(abs(float(np.dot(np.asarray(w, float), np.asarray(c, float)))) < 0.9 for c in covered):
+                covered.append(list(w))
 
 
 def balloons(doc, sheet: Sheet, view):

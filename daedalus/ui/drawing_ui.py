@@ -837,7 +837,7 @@ class OptionsDialog(QDialog):
         v3 = QVBoxLayout(w3)
         self.checks = {}
         for key, lab in (("hidden_lines", "Hidden lines in orthographic views"), ("center_marks", "Centre marks"),
-                         ("auto_dims", "Automatic overall dimensions"), ("hole_callouts", "Hole / thread callouts"),
+                         ("auto_dims", "Automatic dimensions"), ("hole_callouts", "Hole / thread callouts"),
                          ("tangent_edges", "Tangent edges"), ("bom", "Bill of materials table"),
                          ("balloons", "Item balloons"), ("snap", "Snap to geometry"),
                          ("material_hatch", "Section hatch by material (steel, aluminium, brass, plastic…)"),
@@ -847,6 +847,14 @@ class OptionsDialog(QDialog):
             c.setChecked(bool(getattr(o, key)))
             self.checks[key] = c
             v3.addWidget(c)
+        sch = QHBoxLayout()
+        sch.addWidget(QLabel("Automatic dimensions"))
+        self.scheme = QComboBox()
+        self.scheme.addItem("Overall size of each view", "overall")
+        self.scheme.addItem("Every feature — ordinate from a corner, radius / slot / hole callouts", "ordinate")
+        self.scheme.setCurrentIndex(max(0, self.scheme.findData(getattr(o, "dim_scheme", "overall"))))
+        sch.addWidget(self.scheme, 1)
+        v3.addLayout(sch)
         g = QHBoxLayout()
         g.addWidget(QLabel("Snap grid"))
         self.grid = dsb(o.grid, 0, 50, 1)
@@ -888,6 +896,7 @@ class OptionsDialog(QDialog):
                 "dim_text": self.dim_text.currentText(), "decimal_sep": self.dec_sep.currentText(),
                 "angle_format": self.angle_fmt.currentText(), "leading_zero": self.lead0.isChecked(),
                 "trailing_zeros": self.trail0.isChecked(), "dual_units": self.dual.isChecked(),
+                "dim_scheme": self.scheme.currentData(),
                 **{k: c.isChecked() for k, c in self.checks.items()}}
         sc = self.scale.currentText().replace("/", ":")
         try:
@@ -1020,6 +1029,9 @@ class DrawingPage(QWidget):
         btn("Open 2D…", "Open DXF / DWG / SVG / HPGL for editing", self.open_2d)
         btn("View ▾", "Add a model view", None, self._view_menu())
         btn("Options…", "Drawing options: sheet, standard, units, text, display, export", self.options)
+        btn("Dimension all", "Every feature dimensioned: ordinate dimensions from the lower-left corner to each edge "
+                             "and hole / slot / arc centre, radius, slot and hole callouts, centre lines — click "
+                             "again for overall sizes only", self.toggle_feature_dims)
         btn("Title…", "Title block fields", self.title)
         btn("Sheet ▾", "Sheet format, dimensioning standard, notes, drawing numbers", None, self._sheet_menu())
         btn("Export ▾", "Save the drawing as PDF / DXF / DWG / SVG / PNG", None, self._export_menu())
@@ -1545,6 +1557,18 @@ class DrawingPage(QWidget):
         self.canvas.sel = None
         self.doc.dirty = True
         self.refresh()
+
+    def toggle_feature_dims(self):
+        dr, sh = self.current_drawing(), self.current_sheet()
+        if dr is None:
+            return
+        new = "overall" if getattr(dr.options, "dim_scheme", "overall") == "ordinate" else "ordinate"
+        try:
+            self.doc.set_drawing(dr.name, sh.name, options={"dim_scheme": new, "auto_dims": True})
+        except Exception as e:  # noqa: BLE001
+            return self._err("Dimension all", e)
+        self.refresh(regen=True)
+        self.status.emit("Every feature dimensioned (ordinate)" if new == "ordinate" else "Overall dimensions only")
 
     def options(self):
         dr, sh = self.current_drawing(), self.current_sheet()

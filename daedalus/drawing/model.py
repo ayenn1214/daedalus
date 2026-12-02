@@ -65,6 +65,8 @@ class Options:
     hidden_lines: bool = True
     center_marks: bool = True
     auto_dims: bool = True
+    dim_scheme: str = "overall"      # overall (size of each view) | ordinate (every feature from a corner, with
+    #                                  radius, slot and hole callouts — production drawings)
     hole_callouts: bool = True
     tangent_edges: bool = True
     bom: bool = True
