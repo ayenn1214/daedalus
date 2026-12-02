@@ -857,7 +857,15 @@ def _mark_open_chains(g) -> int:
 def import_file(path, progress=None) -> ImportResult:
     ext = Path(path).suffix.lower()
     kind = IMPORT_EXT.get(ext)
-    if kind is None:
+    from .. import plugins as _pl
+    if ext in _pl.REG.importers and Path(path).exists():          # a plugin's importer
+        try:
+            return _pl.import_with_plugin(path)
+        except ImportError_:
+            raise
+        except Exception as e:  # noqa: BLE001
+            raise ImportError_(f"The {_pl.REG.importers[ext]['plugin']} plugin couldn't import it: {e}") from e
+    if kind is None or kind == "plugin":
         raise ImportError_(f"Can't import '{ext}' files. Supported: " + ", ".join(sorted(IMPORT_EXT)))
     if not Path(path).exists():
         raise ImportError_(f"No such file: {path}")
@@ -889,7 +897,14 @@ def export_assembly(doc, path, options=None):
     opt = {**EXPORT_DEFAULTS, **(getattr(doc, "export_options", None) or {}), **(options or {})}
     ext = Path(path).suffix.lower()
     kind = EXPORT_EXT.get(ext)
-    if kind is None:
+    from .. import plugins as _pl
+    if ext in _pl.REG.exporters:                                  # a plugin's exporter
+        try:
+            _pl.export_with_plugin(doc, path, opt)
+        except Exception as e:  # noqa: BLE001
+            raise ImportError_(f"The {_pl.REG.exporters[ext]['plugin']} plugin couldn't export it: {e}") from e
+        return str(path)
+    if kind is None or kind == "plugin":
         raise ImportError_(f"Can't export '{ext}'. Supported: " + ", ".join(sorted(EXPORT_EXT)))
     if kind == "dxf":
         raise ImportError_("DXF exports a sketch or a drawing — use Export sketch as DXF or a Drawing")

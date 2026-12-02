@@ -1737,6 +1737,8 @@ class Document(V28Mixin, DrawingDocMixin):
         self.snapshot_to(path)
         self.path, self.dirty = path, False
         self.exchange_files = []
+        from .. import plugins as _pl
+        _pl.emit("save", doc=self, path=str(path))
         for fmt in (self.export_options or {}).get("auto_exchange", []) or []:
             try:                              # neutral copies for other CAD systems; never block the save
                 if self.result.bodies:
@@ -1750,6 +1752,8 @@ class Document(V28Mixin, DrawingDocMixin):
         doc._load_dict(json.loads(Path(path).read_text()))
         doc.path = Path(path)
         doc.rebuild()
+        from .. import plugins as _pl
+        _pl.emit("open", doc=doc, path=str(path))
         return doc
 
     def set_export_options(self, **kw) -> dict:
@@ -1777,9 +1781,12 @@ class Document(V28Mixin, DrawingDocMixin):
         glTF/GLB. options override the document's export options for this call."""
         from ..io.formats import ImportError_, export_assembly
         try:
-            return export_assembly(self, path, options)
+            out = export_assembly(self, path, options)
         except ImportError_ as e:
             raise FeatureError(str(e)) from e
+        from .. import plugins as _pl
+        _pl.emit("export", doc=self, path=str(path))
+        return out
 
     def add_flange(self, feature: str, point, length: float = 20.0, angle: float = 90.0, down: bool = False,
                    checkpoint=True, **opts) -> dict:

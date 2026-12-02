@@ -27,6 +27,10 @@ def main():
     if cad:                                          # CAD Link (add --demo for a simulated session)
         from .sw.ui import run
         sys.exit(run(demo="--demo" in flags, app=cad))
+    if "--new-plugin" in flags:                      # scaffold a plugin: --new-plugin "Name" [folder]
+        from .plugins import cli_new
+        i = sys.argv.index("--new-plugin")
+        sys.exit(cli_new(sys.argv[i + 1:]))
     if "--install-fusion-addin" in flags:
         from .fusion import install
         print(f"Installed: {install()}")
@@ -83,6 +87,13 @@ def main():
     from .migrate import migrate_settings
     migrate_settings()
     theme.apply(app)
+    if "--no-plugins" not in flags:                   # Documents/Daedalus/plugins + pip plugins
+        step("Starting plugins…")
+        try:
+            from . import plugins
+            plugins.load_all()
+        except Exception:  # noqa: BLE001
+            pass
     if mods_flag is None:
         from PySide6.QtCore import QSettings
         mods = MOD.load(QSettings("Daedalus", "Daedalus"))

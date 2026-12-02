@@ -312,6 +312,8 @@ def write_pdf(path, st: dict, po: dict):
             c.drawRightString(R, 14, f"Page {n + 1} of {len(pages)}")
         c.showPage()
     c.save()
+    from .. import plugins as _pl
+    _pl.emit("po_created", po=po, path=str(path))
     return path
 
 

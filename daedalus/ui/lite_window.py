@@ -99,6 +99,13 @@ class LiteWindow(QMainWindow):
             grp.addAction(a_)
             a_.triggered.connect(lambda _=False, k=key: self.switch_theme(k))
         h = mb.addMenu("&Help")
+        try:                                                # Tools menu + plugins' commands
+            from . import tools_menu
+            tools_menu.build(self)
+            from .. import plugins
+            plugins.attach_window(self)
+        except Exception as e:  # noqa: BLE001
+            self.statusBar().showMessage(f"Tools menu: {e}", 10000)
         act(h, "Startup modules…", self.startup_modules)
         act(h, "Check for updates…", lambda: __import__("daedalus.ui.update_ui", fromlist=["x"]).check_now(self))
         act(h, "Report a bug…", self.report_bug)
@@ -159,6 +166,10 @@ class LiteWindow(QMainWindow):
             if r != QMessageBox.Yes:
                 e.ignore()
                 return
+        try:
+            __import__("daedalus.plugins", fromlist=["x"]).detach_window(self)
+        except Exception:  # noqa: BLE001
+            pass
         super().closeEvent(e)
 
 

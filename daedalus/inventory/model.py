@@ -879,6 +879,8 @@ class Inventory:
         tx = {"id": uid(), "partId": pid, "partName": p["name"], "mode": mode, "qty": qty, "note": note,
               "by": self.userName or "unknown", "ts": now_ms()}
         self.transactions.append(tx)
+        from .. import plugins as _pl
+        _pl.emit("stock_change", inv=self, part=p, mode=mode, qty=qty, transaction=tx)
         return tx["id"]
 
     def undo_transaction(self, tx_id) -> bool:
@@ -899,6 +901,8 @@ class Inventory:
              "status": "Ordered", "vendorName": vendor or (best["name"] if best else ""), "projectId": project_id,
              "poNumber": po_number, "events": [{"what": "ordered", "at": now_ms(), "by": self.userName or "unknown"}]}
         self.partOrders.append(o)
+        from .. import plugins as _pl
+        _pl.emit("order_placed", inv=self, order=o)
         return o
 
     def receive_order(self, oid, qty=None):
@@ -922,6 +926,8 @@ class Inventory:
         o.setdefault("events", []).append({"what": "received" + (f" {q:g} of {num(o.get('qty')):g}"
                                                                   if q != num(o.get("qty")) else ""),
                                            "at": now_ms(), "by": self.userName or "unknown"})
+        from .. import plugins as _pl
+        _pl.emit("order_received", inv=self, order=o, qty=q)
 
     def received_qty(self, o) -> float:
         return num(o.get("receivedQty")) if o.get("receivedQty") not in (None, "") else num(o.get("qty"))

@@ -146,6 +146,8 @@ def check_in(doc, message: str, who: str | None = None, save: bool = True) -> di
          **_figures(doc)}
     idx["versions"].append(e)
     _save_index(doc.path, idx)
+    from .. import plugins as _pl
+    _pl.emit("check_in", doc=doc, path=str(doc.path), version=v, entry=e)
     return e
 
 
@@ -365,6 +367,8 @@ def release(path, v: int, who: str | None = None, note: str = "", package: bool 
             _save_index(path, idx)
         except Exception:  # noqa: BLE001
             pass
+    from .. import plugins as _pl
+    _pl.emit("release", path=str(path), version=v, letter=letter, entry=e)
     return e
 
 

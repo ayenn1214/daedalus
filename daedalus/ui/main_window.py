@@ -1819,6 +1819,7 @@ class MainWindow(QMainWindow):
                 act(demo, f"{lab_} demo session", lambda _=False, a=app_: self.solidworks_link(demo=True, app=a))
 
         h = mb.addMenu("&Help")
+        QTimer.singleShot(0, self._tools_menu)
         act(h, "Startup modules…", self.startup_modules)
         act(h, "Check for updates…", lambda: __import__("daedalus.ui.update_ui", fromlist=["x"]).check_now(self))
         act(h, "Report a bug…", lambda: __import__("daedalus.ui.bug_report", fromlist=["x"]).BugReportDialog(
@@ -1836,6 +1837,16 @@ class MainWindow(QMainWindow):
         act(h, "About", lambda: QMessageBox.about(
             self, APP_NAME, f"<b>{APP_NAME}</b> {__version__}<br>Parametric CAD on OpenCASCADE "
                             f"with Icarus, an AI modelling copilot (local Ollama models or Claude)."))
+
+    def _tools_menu(self):
+        """Tools menu (plugins, console, macros, integrations) + the plugins' own commands."""
+        try:
+            from . import tools_menu
+            tools_menu.build(self)
+            from .. import plugins
+            plugins.attach_window(self)
+        except Exception as e:  # noqa: BLE001
+            self.statusBar().showMessage(f"Tools menu: {e}", 10000)
 
     # ----------------------------------------------------------- doc io
     def _doc_changed(self):
@@ -3254,6 +3265,10 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, ev):
         if self._confirm_discard():
+            try:
+                __import__("daedalus.plugins", fromlist=["x"]).detach_window(self)
+            except Exception:  # noqa: BLE001
+                pass
             self._capture_thumb()
             self.autosave.discard()
             self.settings.setValue("ui/geometry", self.saveGeometry())

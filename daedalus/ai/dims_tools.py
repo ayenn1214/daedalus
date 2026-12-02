@@ -351,6 +351,10 @@ class DimsToolExecutor:
         return None
 
     def run(self, name: str, args: dict) -> tuple[str, bool]:
+        from .. import plugins as _pl
+        if _pl.has_tool(name):                       # a plugin's tool
+            st = self.store
+            return _pl.call_tool(name, args, doc=None, inv=getattr(st, "inv", None), store=st)
         try:
             fn = getattr(self, "_" + name)
         except AttributeError:

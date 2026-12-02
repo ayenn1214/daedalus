@@ -1153,6 +1153,10 @@ class ToolExecutor:
         return None
 
     def _run(self, name: str, args: dict) -> tuple[str, bool]:
+        from .. import plugins as _pl
+        if _pl.has_tool(name):                       # a plugin's tool
+            st = getattr(self, "inventory_store", None)
+            return _pl.call_tool(name, args, doc=self.doc, inv=getattr(st, "inv", None), store=st)
         try:
             if name in _NAMES28:
                 out = run28(self.doc, name, args)
