@@ -514,15 +514,30 @@ class Inventory:
         return self._duplicate_groups()
 
     def _duplicate_groups(self):
+        """Parts that look like the same part: same name (and part numbers that don't differ) or same part number.
+        Indexed by name / part number — linear in the number of parts."""
+        def key(v):
+            return (v or "").strip().lower()
+        by_name: dict = {}
+        by_num: dict = {}
+        for i, q in enumerate(self.parts):
+            n, pnum = key(q.get("name")), key(q.get("partNumber"))
+            if n:
+                by_name.setdefault(n, []).append(i)
+            if pnum:
+                by_num.setdefault(pnum, []).append(i)
         groups, seen = [], set()
-        for p in self.parts:
+        parts = self.parts
+        for i, p in enumerate(parts):
             if p["id"] in seen:
                 continue
-            pn, pnum = (p.get("name") or "").strip().lower(), (p.get("partNumber") or "").strip().lower()
-            matches = [q for q in self.parts if q["id"] != p["id"] and q["id"] not in seen and
-                       ((pn and (q.get("name") or "").strip().lower() == pn
-                         and not pn_differs(q.get("partNumber"), pnum)) or
-                        (pnum and (q.get("partNumber") or "").strip().lower() == pnum))]
+            pn, pnum = key(p.get("name")), key(p.get("partNumber"))
+            cand = set()
+            if pn:
+                cand.update(j for j in by_name.get(pn, ()) if not pn_differs(parts[j].get("partNumber"), pnum))
+            if pnum:
+                cand.update(by_num.get(pnum, ()))
+            matches = [parts[j] for j in sorted(cand) if parts[j]["id"] != p["id"] and parts[j]["id"] not in seen]
             if matches:
                 g = [p, *matches]
                 seen.update(x["id"] for x in g)

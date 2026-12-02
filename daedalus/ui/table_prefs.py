@@ -75,7 +75,9 @@ def apply(view, p: dict | None = None, settings=None):
     p = p or prefs(settings)
     s = settings or QSettings("Daedalus", "Daedalus")
     view.setAlternatingRowColors(p["alt"])
-    view.setStyleSheet(stylesheet(p))
+    ss = stylesheet(p)
+    if view.styleSheet() != ss:                   # restyling a table re-polishes every widget in its cells
+        view.setStyleSheet(ss)
     if p["font_delta"]:
         f = view.font()
         f.setPointSizeF(max(6.0, f.pointSizeF() + p["font_delta"]))
@@ -86,8 +88,9 @@ def apply(view, p: dict | None = None, settings=None):
         view.setShowGrid(p["grid"])
         view.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         view.resizeRowsToContents()
+        rmin = getattr(view, "_row_min", None) or {}           # rows whose cell widgets come later (lazy)
         for r in range(view.rowCount()):
-            view.setRowHeight(r, max(view.rowHeight(r) + 2 * (p["row_pad"] - 2), st["rowh"]))
+            view.setRowHeight(r, max(view.rowHeight(r) + 2 * (p["row_pad"] - 2), st["rowh"], rmin.get(r, 0)))
         vh = view.verticalHeader()
         vh.setVisible(p["row_numbers"])
         vh.setSectionResizeMode(QHeaderView.Interactive)

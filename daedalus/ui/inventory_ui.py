@@ -8,7 +8,7 @@ import os
 import re
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QRectF, QSettings, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QObject, QRectF, QSettings, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QBrush, QColor, QDesktopServices, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
@@ -134,6 +134,78 @@ def _num_item(v, color=None, bold=False):
 
 
 QTY_W, QTY_H = 88, 26
+LAZY_ROWS = 60          # a table's first rows get their cell widgets at once; the rest when scrolled into view
+
+
+class _LazyFill(QObject):
+    """Puts a table's remaining cell widgets in as rows come into view. Every widget in a table costs time to
+    style and lay out — a big DIMS page has tens of thousands — so only the rows someone can see get them."""
+
+    def __init__(self, table, pending):
+        super().__init__(table)
+        self.t, self.pending = table, pending
+        table._row_min = {}
+        for (i, _j), w in pending.items():            # rows keep the height their widgets will need
+            h = w.sizeHint().height()
+            if h > table._row_min.get(i, 0):
+                table._row_min[i] = h
+        for i, h in table._row_min.items():
+            if table.rowHeight(i) < h:
+                table.setRowHeight(i, h)
+        table.verticalScrollBar().valueChanged.connect(lambda _v: self.fill())
+        table.viewport().installEventFilter(self)
+        QTimer.singleShot(0, self.fill)
+
+    def eventFilter(self, obj, ev):
+        if ev.type() in (QEvent.Resize, QEvent.Show):
+            self._hook_outer()
+            QTimer.singleShot(0, self.fill)
+        return False
+
+    def _hook_outer(self):
+        """Full-height tables scroll with the page, not themselves: follow the page's scroll bar too."""
+        if getattr(self, "_outer", False):
+            return
+        from PySide6.QtWidgets import QAbstractScrollArea
+        w = self.t.parentWidget()
+        while w is not None:
+            if isinstance(w, QAbstractScrollArea):
+                w.verticalScrollBar().valueChanged.connect(lambda _v: self.fill())
+                self._outer = True
+            w = w.parentWidget()
+
+    def fill(self, extra=40):
+        try:
+            t = self.t
+            n = t.rowCount()
+        except RuntimeError:                           # table already replaced
+            return
+        if not self.pending:
+            return
+        vp = t.viewport()
+        if vp.height() <= 1 or not t.isVisible():      # not laid out yet: wait for its Show / Resize
+            return
+        seen = vp.visibleRegion().boundingRect()       # the part of the table the page shows right now
+        if seen.isEmpty():
+            return
+        top = max(t.rowAt(seen.top()), 0)
+        bottom = t.rowAt(seen.bottom())
+        bottom = n - 1 if bottom < 0 else bottom
+        cols = t.columnCount()
+        for i in range(max(0, top - 10), min(n, bottom + extra)):
+            for j in range(cols):
+                w = self.pending.pop((i, j), None)
+                if w is not None:
+                    t.setCellWidget(i, j, w)
+
+    def fill_all(self):
+        self.fill(extra=self.t.rowCount())
+
+
+def _lazy_cells(table, pending):
+    table._lazy = _LazyFill(table, pending)
+    return table._lazy
+
 
 
 def _qty_spin(value, done):
@@ -983,10 +1055,14 @@ class InventoryPage(QWidget):
         # one line per cell: rows are sized before the columns get their real widths, and with wrapping on, Qt
         # sizes a row for text wrapped into a still-narrow column — it stays that tall once the column widens
         t.setWordWrap(False)
+        pending = {}
         for i, r in enumerate(rows):
             for j, v in enumerate(r):
                 if isinstance(v, QWidget):
-                    t.setCellWidget(i, j, v)
+                    if i < LAZY_ROWS:
+                        t.setCellWidget(i, j, v)
+                    else:                       # off-screen rows get their buttons / editors when scrolled to
+                        pending[(i, j)] = v
                 elif isinstance(v, QTableWidgetItem):
                     t.setItem(i, j, v)
                 else:
@@ -996,6 +1072,8 @@ class InventoryPage(QWidget):
             hdr.setSectionResizeMode(c, QHeaderView.Stretch if c == stretch else QHeaderView.ResizeToContents)
         t.setMinimumHeight(min(700, 34 + 32 * max(len(rows), 1)))
         t.resizeRowsToContents()
+        if pending:
+            _lazy_cells(t, pending)
         return t
 
     @staticmethod
