@@ -123,6 +123,8 @@ class Viewport(QWidget):
     view_wheel_requested = Signal()           # Space: radial view picker
     view_changed = Signal()
     entities_changed = Signal(list)           # selected faces / edges: [{object, kind, index, point, local}]
+    gesture_moved = Signal(int, int)          # right-drag mouse gesture in progress (dx, dy, VTK y-up)
+    gesture_done = Signal(int, int)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -926,6 +928,11 @@ class Viewport(QWidget):
         if self.sketch_mode or st is None:
             return
         x, y = obj.GetEventPosition()
+        if st[0] == "rgesture":
+            self._abort_nav(obj, evt)
+            dx, dy = x - st[1], y - st[2]
+            self.gesture_done.emit(dx, dy)
+            return
         if st[0] == "rpan":
             self.iren.GetInteractorStyle().EndPan()
             self._abort_nav(obj, evt)
@@ -960,6 +967,12 @@ class Viewport(QWidget):
             self._nav_state = st = ("box",) + st[1:]
         if st[0] == "box":
             self._band_update(st[1], st[2], x, y)
+            self._abort_nav(obj, evt)
+        elif st[0] == "rpress" and getattr(self, "gestures", False) and abs(x - st[1]) + abs(y - st[2]) > 4:
+            self._nav_state = ("rgesture", st[1], st[2])
+            self.gesture_moved.emit(x - st[1], y - st[2])
+        elif st[0] == "rgesture":
+            self.gesture_moved.emit(x - st[1], y - st[2])
             self._abort_nav(obj, evt)
         elif st[0] == "rpress" and abs(x - st[1]) + abs(y - st[2]) > 4:
             self._moving_start()
@@ -1352,6 +1365,10 @@ class Viewport(QWidget):
         return out
 
     def box_select(self, x0, y0, x1, y1, add=False, toggle=False):
+        if self.sel_mode == "vertex":
+            self._merge_entities(self.entities_in_rect(x0, y0, x1, y1, "vertex"), add=add, toggle=toggle)
+            self.render()
+            return
         if self.sel_mode in ("face", "edge", "any"):
             got = self.entities_in_rect(x0, y0, x1, y1, "face" if self.sel_mode == "face" else "edge") \
                 if self.sel_mode != "any" else (self.entities_in_rect(x0, y0, x1, y1, "face") +
@@ -1378,7 +1395,7 @@ class Viewport(QWidget):
     # ------------------------------------------------- faces & edges
     def set_sel_mode(self, mode):
         """What clicking / box-selecting picks: whole parts, faces or edges."""
-        self.sel_mode = mode if mode in ("part", "face", "edge", "any") else "part"
+        self.sel_mode = mode if mode in ("part", "face", "edge", "vertex", "any") else "part"
         self._hover_set(None)
         self.clear_selection()
         if self.sel_mode != "part" and self.selected:
@@ -1498,6 +1515,8 @@ class Viewport(QWidget):
         edge when the cursor is within a few pixels of one, else the face."""
         if kind == "any":
             return self.entity_at(x, y, "edge", tol=6.0) or self.entity_at(x, y, "face")
+        if kind == "vertex":
+            return self._vertex_at(x, y, tol)
         hit = self.pick_info(x, y)
         if kind == "part":
             if hit is None:
@@ -1567,8 +1586,97 @@ class Viewport(QWidget):
         return {"object": name, "kind": "edge", "index": e, "point": tuple(map(float, wp)),
                 "local": tuple(map(float, mid))}
 
+    def _vertex_data(self, oa):
+        """Model vertices of an object (local coordinates), cached per mesh."""
+        key = id(oa.pd)
+        hit = getattr(oa, "_vtx", None)
+        if hit is None or hit[0] != key:
+            body = getattr(oa, "_body", None)
+            V = np.array([[v.X, v.Y, v.Z] for v in body.vertices()]) if body is not None else np.zeros((0, 3))
+            hit = oa._vtx = (key, V)
+        return hit[1]
+
+    def _vertex_at(self, x, y, tol=8.0):
+        from ..core.snap3d import vtk_projector
+        proj = vtk_projector(self.ren)
+        best = None
+        for name, oa in self.objs.items():
+            if oa.pd is None or not oa.body.GetVisibility() and not oa.edges.GetVisibility():
+                continue
+            V = self._vertex_data(oa)
+            if not len(V):
+                continue
+            W = self._world(oa, V)
+            S = proj(W)
+            d = np.hypot(S[:, 0] - x, S[:, 1] - y)
+            i = int(np.argmin(d))
+            if d[i] <= tol and (best is None or d[i] < best[0]):
+                best = (float(d[i]), name, i, W[i], V[i])
+        if best is None:
+            return None
+        return {"object": best[1], "kind": "vertex", "index": best[2], "point": tuple(map(float, best[3])),
+                "local": tuple(map(float, best[4]))}
+
+    def entities_in_polygon(self, poly, kind="part"):
+        """Lasso: objects (kind part) or faces / edges / vertices whose points fall inside a screen polygon."""
+        from matplotlib.path import Path as _P
+        from ..core.snap3d import vtk_projector
+        path = _P(np.asarray(poly, float))
+        proj = vtk_projector(self.ren)
+        out = []
+        for name, oa in self.objs.items():
+            if oa.pd is None or not (oa.body.GetVisibility() or oa.edges.GetVisibility()):
+                continue
+            if kind == "part":
+                M = pose_matrix(oa.pose)
+                W = self._sample_points(oa) @ M[:3, :3].T + M[:3, 3]
+                if path.contains_points(proj(W)).all():
+                    out.append(name)
+            elif kind == "vertex":
+                V = self._vertex_data(oa)
+                ins = path.contains_points(proj(self._world(oa, V))) if len(V) else []
+                out += [{"object": name, "kind": "vertex", "index": int(i), "point": tuple(map(float, self._world(oa, V[i:i + 1])[0])),
+                         "local": tuple(map(float, V[i]))} for i in np.where(ins)[0]]
+            elif kind == "face":
+                d = self._face_data(oa)
+                if d is None:
+                    continue
+                _k, C, fid = d
+                ins = path.contains_points(proj(self._world(oa, C)))
+                for f in np.unique(fid):
+                    m = fid == f
+                    if ins[m].all():
+                        c = C[m].mean(axis=0)
+                        out.append({"object": name, "kind": "face", "index": int(f),
+                                    "point": tuple(map(float, self._world(oa, c[None])[0])), "local": tuple(map(float, c))})
+            else:
+                d = self._edge_data(oa)
+                if d is None:
+                    continue
+                _k, P, _a, _b, _e, off, con = d
+                ins = path.contains_points(proj(self._world(oa, P)))
+                for i in range(len(off) - 1):
+                    if ins[con[off[i]:off[i + 1]]].all():
+                        mid = self.edge_midpoint(name, i)
+                        out.append({"object": name, "kind": "edge", "index": i,
+                                    "point": tuple(map(float, self._world(oa, mid[None])[0])), "local": tuple(map(float, mid))})
+        return out
+
+    def lasso_select(self, poly, add=False):
+        kind = self.sel_mode if self.sel_mode in ("face", "edge", "vertex") else "part"
+        got = self.entities_in_polygon(poly, kind)
+        if kind == "part":
+            self.set_selected((self.selected if add else []) + [n for n in got if not add or n not in self.selected])
+        else:
+            self._merge_entities(got, add=add)
+        self.render()
+        return got
+
     def entities_in_rect(self, x0, y0, x1, y1, kind):
         """Faces / edges in a screen box: window (left→right, fully inside) or crossing (right→left, touched)."""
+        if kind == "vertex":
+            poly = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+            return self.entities_in_polygon(poly, "vertex")
         from ..core.snap3d import vtk_projector
         crossing = x1 < x0
         lo_x, hi_x, lo_y, hi_y = min(x0, x1), max(x0, x1), min(y0, y1), max(y0, y1)
@@ -1613,6 +1721,29 @@ class Viewport(QWidget):
 
     # highlight -------------------------------------------------------------
     def _entity_actor(self, oa, kind, ids, color, width=4.0, opacity=1.0):
+        if kind == "vertex":
+            V = self._vertex_data(oa)
+            pts = vtk.vtkPoints()
+            for i in ids:
+                if 0 <= i < len(V):
+                    pts.InsertNextPoint(*V[i])
+            pd = vtk.vtkPolyData()
+            pd.SetPoints(pts)
+            vg = vtk.vtkVertexGlyphFilter()
+            vg.SetInputData(pd)
+            m = vtk.vtkPolyDataMapper()
+            m.SetInputConnection(vg.GetOutputPort())
+            a = vtk.vtkActor()
+            a.SetMapper(m)
+            p = a.GetProperty()
+            p.SetColor(*color)
+            p.SetPointSize(11)
+            p.SetRenderPointsAsSpheres(True)
+            p.SetLighting(False)
+            a.PickableOff()
+            a.SetUserMatrix(vtk_matrix(oa.pose))
+            self.ren.AddActor(a)
+            return a
         src = oa.pd if kind == "face" else getattr(oa, "epd", None)
         if src is None:
             return None

@@ -120,7 +120,17 @@ class HistoryPanel(QWidget):
         errors = self.doc.result.errors
         lay = self.doc.layer(f.layer) if self.doc.has_layer(f.layer) else None
         lock = "  (locked)" if lay and lay.locked else ""
-        it = QTreeWidgetItem([f.name, f.summary() + lock])
+        ext = getattr(self.doc, "ext", {}) or {}
+        extra = ""
+        if self.doc.is_frozen(f.name) if hasattr(self.doc, "is_frozen") else False:
+            extra += "  ❄"
+        tg = ext.get("tags", {}).get(f.name)
+        if tg:
+            extra += "  " + " ".join("#" + t for t in tg)
+        nc = len(ext.get("comments", {}).get(f.name, []))
+        if nc:
+            extra += f"  💬{nc}"
+        it = QTreeWidgetItem([f.name, f.summary() + lock + extra])
         it.setData(0, Qt.UserRole, f.name)
         it.setForeground(1, QBrush(QColor(theme.MUTED)))
         dim = f.suppressed or (rb is not None and i >= rb) or (lay and (not lay.visible or not lay.in_model))
@@ -138,7 +148,9 @@ class HistoryPanel(QWidget):
             if lay:
                 it.setIcon(0, swatch(lay.color, 10))
         if lay:
-            it.setToolTip(0, f"{f.TYPE.replace('_', ' ')} · layer {lay.name}" + (" (hidden)" if not lay.visible else "") +
+            desc = ext.get("descriptions", {}).get(f.name, "")
+            it.setToolTip(0, (desc + "\n" if desc else "") + f"{f.TYPE.replace('_', ' ')} · layer {lay.name}" +
+                          (" (hidden)" if not lay.visible else "") +
                           (" (out of model)" if not lay.in_model else "") + (" (locked)" if lay.locked else ""))
         issues = self.doc.result.sketch_issues
         if err:
@@ -180,7 +192,9 @@ class HistoryPanel(QWidget):
                 tuple((m.name, m.type, m.suppressed, m.objects(), m.value) for m in doc.mates),
                 tuple((st["name"], st.get("type"), st["name"] in getattr(doc, "sim_results", {})) for st in doc.studies),
                 tuple(sorted(r.errors.items())), tuple(sorted(r.sketch_issues)),
-                tuple((l.name, l.color, l.visible, l.locked, l.in_model) for l in doc.layers))
+                tuple((l.name, l.color, l.visible, l.locked, l.in_model) for l in doc.layers),
+                repr({k: (getattr(doc, "ext", {}) or {}).get(k) for k in ("folders", "favorites", "tags", "comments",
+                                                                          "freeze", "descriptions")}))
 
     def refresh(self, select: str | None = None):
         sig = self._signature()
@@ -216,11 +230,29 @@ class HistoryPanel(QWidget):
                        tip=f"{pl} · double-click to look at it")
         self._item(root, "Origin", "__origin__", "crosshair-simple", "0, 0, 0")
         self._item(root, "Center of mass", "__com__", "circle-half", "", tip="Double-click for mass properties")
+        ext = getattr(doc, "ext", {}) or {}
+        favs = [n for n in ext.get("favorites", []) if n in doc._fnames()]
+        if favs:
+            ff = self._item(root, f"Favorites ({len(favs)})", "__favorites__", "star")
+            for n in favs:
+                self._item(ff, n, n, TYPE_ICON.get(doc.get(n).TYPE, "dot"), doc.get(n).summary())
+        folders = ext.get("folders", {})
+        fold_of = {n: k for k, v in folders.items() for n in v}
+        fz = doc.freeze_index() if hasattr(doc, "freeze_index") else None
         if not multi:
+            made = {}
             for i, f in enumerate(doc.features):
                 if rb is not None and i == rb:
                     root.addChild(self._rollback_item())
-                self._feature_item(root, f, i, rb, cur)
+                parent = root
+                if f.name in fold_of:
+                    k = fold_of[f.name]
+                    if k not in made:
+                        made[k] = self._item(root, k, "__folder__:" + k, "folder", f"{len(folders[k])} features")
+                    parent = made[k]
+                self._feature_item(parent, f, i, rb, cur)
+                if fz is not None and i == fz:
+                    root.addChild(self._freeze_item())
             if rb is None:
                 root.addChild(self._rollback_item())
         else:
@@ -288,6 +320,16 @@ class HistoryPanel(QWidget):
             return show
         for k in range(self.tree.topLevelItemCount()):
             walk(self.tree.topLevelItem(k))
+
+    def _freeze_item(self):
+        it = QTreeWidgetItem(["━━ freeze bar", "features above can't change"])
+        it.setData(0, Qt.UserRole, "__freeze__")
+        it.setForeground(0, QBrush(QColor("#3b7ddd")))
+        f = QFont()
+        f.setPointSize(8)
+        it.setFont(0, f)
+        it.setToolTip(0, "Right-click a feature → Freeze up to here / Unfreeze")
+        return it
 
     def _rollback_item(self):
         it = QTreeWidgetItem(["━━ end of history", ""])
@@ -435,6 +477,22 @@ class HistoryPanel(QWidget):
             m.addAction("Unsuppress" if f.suppressed else "Suppress",
                         lambda: self._guard(self.doc.set_suppressed, name, not f.suppressed))
             m.addSeparator()
+            org = m.addMenu("Organize")
+            org.addAction("Add to folder…", lambda: self._to_folder(names))
+            if self.doc.folder_of(name):
+                org.addAction(f"Take out of '{self.doc.folder_of(name)}'",
+                              lambda: self._guard(self.doc.add_to_folder, "_", [name]) or
+                              self.doc.dissolve_folder("_"))
+            fav = name in self.doc.favorites()
+            org.addAction("Remove from favorites" if fav else "Add to favorites",
+                          lambda: self.doc.set_favorite(name, not fav))
+            org.addAction("Tags…", lambda: self._tags(name))
+            org.addAction("Description…", lambda: self._describe(name))
+            org.addAction("Comment…", lambda: self._comment(name))
+            org.addAction("Parents and children…", lambda: self._deps(name))
+            if self.doc.is_frozen(name):
+                m.addAction("Unfreeze", lambda: self.doc.set_freeze(None))
+            m.addAction("Freeze up to here", lambda: self.doc.set_freeze(name))
             m.addAction("Roll back to here", lambda: self.doc.set_rollback(idx))
             m.addAction("Roll back to after this", lambda: self.doc.set_rollback(idx + 1))
             m.addSeparator()
@@ -444,6 +502,52 @@ class HistoryPanel(QWidget):
             m.addSeparator()
             m.addAction("Delete", lambda: self._delete(name))
         m.exec(self.tree.viewport().mapToGlobal(pos))
+
+    def _to_folder(self, names):
+        from PySide6.QtWidgets import QInputDialog
+        have = list(self.doc.tree_folders())
+        k, ok = QInputDialog.getItem(self, "Folder", "Folder (type a new name):", have or ["Folder1"], 0, True)
+        if ok and k.strip():
+            self._guard(self.doc.add_to_folder, k.strip(), names)
+
+    def _tags(self, name):
+        from PySide6.QtWidgets import QInputDialog
+        cur = " ".join(self.doc.tags().get(name, []))
+        t, ok = QInputDialog.getText(self, "Tags", f"Tags for {name} (space separated; filter the tree with #tag):",
+                                     text=cur)
+        if ok:
+            self.doc.set_tags(name, t.replace("#", " ").split())
+
+    def _describe(self, name):
+        from PySide6.QtWidgets import QInputDialog
+        t, ok = QInputDialog.getText(self, "Description", f"Description of {name}:",
+                                     text=self.doc.description_of(name))
+        if ok:
+            self.doc.set_description(name, t)
+
+    def _comment(self, name):
+        from PySide6.QtWidgets import QInputDialog, QMessageBox
+        old = self.doc.comments().get(name, [])
+        hist = "\n".join(f"— {c['author']} {c['date']}: {c['text']}" for c in old)
+        t, ok = QInputDialog.getMultiLineText(self, "Comment", (hist + "\n\n" if hist else "") + "New comment:")
+        if ok and t.strip():
+            self.doc.add_comment(name, t)
+        elif ok and not t.strip() and old:
+            QMessageBox.information(self, "Comments", hist)
+
+    def _deps(self, name):
+        from PySide6.QtWidgets import QMessageBox
+        dt = self.doc.dependency_tree(name, 3)
+
+        def lines(d, ind):
+            out = []
+            for k, v in d.items():
+                out.append("  " * ind + "• " + k)
+                out += lines(v, ind + 1)
+            return out
+        QMessageBox.information(self, f"{name} — dependencies",
+                                "Parents (it uses):\n" + ("\n".join(lines(dt["parents"], 1)) or "  none") +
+                                "\n\nChildren (they use it):\n" + ("\n".join(lines(dt["children"], 1)) or "  none"))
 
     def _move(self, names, layer):
         try:

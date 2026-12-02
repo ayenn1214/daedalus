@@ -1845,10 +1845,11 @@ class MainWindow(QMainWindow):
     def _tools_menu(self):
         """Tools menu (plugins, console, macros, integrations) + the plugins' own commands."""
         try:
-            from . import asm31_ui, cfg31_ui, tools_menu
+            from . import asm31_ui, cfg31_ui, tools_menu, ui31
             asm31_ui.build(self)
             cfg31_ui.build(self)
             tools_menu.build(self)
+            ui31.build(self)
             from .. import plugins
             plugins.attach_window(self)
         except Exception as e:  # noqa: BLE001
@@ -1882,6 +1883,13 @@ class MainWindow(QMainWindow):
         self.view.opacities = {o.name: (0.3 if o.envelope else 1.0) * (1.0 - (o.transparency or 0.0))
                                for o in self.doc.objects if o.envelope or o.transparency}
         self.view.show_result(r, hidden_sketches=hidden, layer_style=style, objects=objs)
+        if self.doc.ext.get("appearances") or self.doc.ext.get("scene"):
+            try:
+                from . import ui31
+                ui31.apply_appearances(self.view, self.doc)
+                ui31.apply_scene(self.view, self.doc)
+            except Exception:  # noqa: BLE001
+                pass
         self.history.refresh()
         self.layers.refresh()
         self.objects_panel.refresh()

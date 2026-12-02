@@ -23,6 +23,7 @@ from .materials import Material
 from ..drawing.docmix import DrawingDocMixin
 from .asm31 import Asm31Mixin
 from .config31 import Config31Mixin
+from .tree31 import Tree31Mixin
 from .doc_v28 import DEFAULT_CONFIG, V28Mixin
 
 MATERIALS = {m.name: m.density for m in matlib.LIBRARY}   # name -> density g/cm³ (back-compat)
@@ -171,7 +172,7 @@ def _owners_cached(body, tools, names):
     return memo[key]
 
 
-class Document(Config31Mixin, Asm31Mixin, V28Mixin, DrawingDocMixin):
+class Document(Tree31Mixin, Config31Mixin, Asm31Mixin, V28Mixin, DrawingDocMixin):
     def __init__(self):
         self.features: list[Feature] = []
         self.rollback: int | None = None      # evaluate features[:rollback]
@@ -245,6 +246,8 @@ class Document(Config31Mixin, Asm31Mixin, V28Mixin, DrawingDocMixin):
         return any(l.name == name for l in self.layers)
 
     def _check_unlocked(self, f: Feature):
+        if hasattr(self, "is_frozen") and self.is_frozen(f.name):
+            raise FeatureError(f"{f.name} is above the freeze bar — move the freeze bar to change it")
         if self.has_layer(f.layer) and self.layer(f.layer).locked:
             raise FeatureError(f"{f.name} is on locked layer '{f.layer}' — unlock the layer to change it")
 
@@ -1358,6 +1361,9 @@ class Document(Config31Mixin, Asm31Mixin, V28Mixin, DrawingDocMixin):
     def move(self, name: str, new_index: int):
         f = self.get(name)
         self._check_unlocked(f)
+        fz = self.freeze_index() if hasattr(self, "freeze_index") else None
+        if fz is not None and new_index <= fz:
+            raise FeatureError("Can't move a feature above the freeze bar")
         self.checkpoint()
         self.features.remove(f)
         self.features.insert(max(0, min(new_index, len(self.features))), f)
