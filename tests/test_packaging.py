@@ -6,7 +6,6 @@ import sys
 from pathlib import Path
 
 import pytest
-import yaml
 
 from daedalus import updater as U
 
@@ -17,12 +16,10 @@ PK = ROOT / "packaging"
 def test_files_and_workflow():
     for f in ("build_windows.ps1", "daedalus.iss", "launcher.c", "launcher.rc.in", "daedalus.ico"):
         assert (PK / f).exists(), f
-    wf = yaml.safe_load((ROOT / ".github" / "workflows" / "windows-release.yml").read_text())
-    on = wf.get("on") or wf.get(True)
-    assert on["release"]["types"] == ["published"] and "workflow_dispatch" in on
-    steps = wf["jobs"]["build"]["steps"]
-    assert any("build_windows.ps1" in (s.get("run") or "") for s in steps)
-    assert any("gh release upload" in (s.get("run") or "") for s in steps)
+    wf = (ROOT / ".github" / "workflows" / "windows-release.yml").read_text()   # plain text: no YAML package in CI
+    assert re.search(r"^on:\s*\n\s+release:\s*\n\s+types:\s*\[published\]", wf, re.M) and "workflow_dispatch:" in wf
+    runs = re.findall(r"^\s+run:\s*(.+)$", wf, re.M)
+    assert any("build_windows.ps1" in r for r in runs) and any("gh release upload" in r for r in runs)
     iss = (PK / "daedalus.iss").read_text()
     assert "PrivilegesRequired=lowest" in iss and "OutputBaseFilename=DaedalusSetup-{#AppVersion}" in iss
     assert '"--only inventory"' in iss and "Daedalus.Part" in iss and "-AgentOnly" in iss
