@@ -1845,7 +1845,8 @@ class MainWindow(QMainWindow):
     def _tools_menu(self):
         """Tools menu (plugins, console, macros, integrations) + the plugins' own commands."""
         try:
-            from . import tools_menu
+            from . import asm31_ui, tools_menu
+            asm31_ui.build(self)
             tools_menu.build(self)
             from .. import plugins
             plugins.attach_window(self)
@@ -1875,7 +1876,10 @@ class MainWindow(QMainWindow):
         hidden |= {f.name for f in self.doc.features if f.layer in invisible}
         style = {l.name: (hex_to_rgb(l.color), l.visible) for l in self.doc.layers}
         poses = self.doc.display_poses()
-        objs = [(o.name, poses.get(o.name, o.pose), o.visible, hex_to_rgb(o.color)) for o in self.doc.objects]
+        objs = [(o.name, poses.get(o.name, o.pose), o.visible and not o.suppressed, hex_to_rgb(o.color))
+                for o in self.doc.objects]
+        self.view.opacities = {o.name: (0.3 if o.envelope else 1.0) * (1.0 - (o.transparency or 0.0))
+                               for o in self.doc.objects if o.envelope or o.transparency}
         self.view.show_result(r, hidden_sketches=hidden, layer_style=style, objects=objs)
         self.history.refresh()
         self.layers.refresh()

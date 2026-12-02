@@ -837,8 +837,8 @@ class V28Mixin:
         """kind linear: dir1 [x,y,z], spacing1, count1, dir2, spacing2, count2 ·
         circular: axis {"p": [x,y,z], "d": [x,y,z]} (or "X"/"Y"/"Z"), count, angle (360 = equal spacing) ·
         mirror: plane {"p": [x,y,z], "n": [x,y,z]} (or "XY"/"XZ"/"YZ")."""
-        if kind not in ("linear", "circular", "mirror"):
-            raise FeatureError("kind: linear | circular | mirror")
+        if kind not in ("linear", "circular", "mirror", "sketch", "curve", "chain", "holes"):
+            raise FeatureError("kind: linear | circular | mirror | sketch | curve | chain | holes")
         if not seeds:
             raise FeatureError("Pick the components to pattern")
         for s_ in seeds:
@@ -847,7 +847,9 @@ class V28Mixin:
                 raise FeatureError(f"{s_} is itself a pattern instance — pattern its seed instead")
         if not name:
             n = 1
-            base = {"linear": "LocalLPattern", "circular": "LocalCirPattern", "mirror": "MirrorComponent"}[kind]
+            base = {"linear": "LocalLPattern", "circular": "LocalCirPattern", "mirror": "MirrorComponent",
+                    "sketch": "SketchDrivenPattern", "curve": "CurveDrivenPattern", "chain": "ChainPattern",
+                    "holes": "PatternDrivenPattern"}[kind]
             while any(p["name"] == f"{base}{n}" for p in self.comp_patterns):
                 n += 1
             name = f"{base}{n}"
@@ -895,7 +897,14 @@ class V28Mixin:
         pat["instances"] = []
 
     def _pattern_transforms(self, pat) -> list:
-        """World transforms (4×4) of each instance slot, excluding the seed itself."""
+        """World transforms (4×4) of each instance slot, excluding the seed itself; 'skip' drops slots."""
+        out = self._pattern_slots(pat)
+        skip = {int(k) for k in pat.get("skip") or []}
+        return [M for k, M in enumerate(out) if k not in skip] if skip else out
+
+    def _pattern_slots(self, pat) -> list:
+        if pat["kind"] in ("sketch", "curve", "chain", "holes"):
+            return self._pattern_transforms31(pat)
         out = []
         if pat["kind"] == "linear":
             d1 = _unit(_axis_vec(pat["dir1"]))
@@ -938,7 +947,8 @@ class V28Mixin:
                     n += 1
                 o = asm.Obj(nm, so.color, so.visible, True, list(so.pose), None, so.part_no, so.unit_cost,
                             so.description, copy.deepcopy(so.std), None, so.group,
-                            instance_of=seed, mirrored=pat["kind"] == "mirror", pattern=pat["name"])
+                            instance_of=seed, mirrored=pat["kind"] == "mirror" and pat.get("opposite_hand", True),
+                            pattern=pat["name"])
                 self.objects.append(o)
                 self._noted_add("obj", o)
                 made.append(nm)
@@ -1039,6 +1049,15 @@ class V28Mixin:
 # --------------------------------------------------------------- helpers ---
 
 def _pattern_defaults(kind):
+    if kind == "sketch":
+        return {"source": None, "sketch": "", "ref": None}
+    if kind in ("curve", "chain"):
+        return {"source": None, "path": "", "count": 0 if kind == "chain" else 3, "spacing": 0.0, "align": True,
+                "alternate": False}
+    if kind == "holes":
+        return {"source": None, "diameter": 0.0, "tol": 0.2}
+    if kind == "mirror":
+        return {"plane": "YZ", "opposite_hand": True}
     if kind == "linear":
         return {"dir1": [1, 0, 0], "spacing1": 50.0, "count1": 3, "dir2": [0, 1, 0], "spacing2": 50.0, "count2": 1}
     if kind == "circular":
@@ -1047,6 +1066,15 @@ def _pattern_defaults(kind):
 
 
 def _check_pattern(p):
+    if p["kind"] in ("sketch", "curve", "chain", "holes"):
+        if not p.get("source"):
+            raise FeatureError(f"A {p['kind']} pattern needs 'source' (the component with the "
+                               f"{'holes' if p['kind'] == 'holes' else 'sketch / path'})")
+        if p["kind"] == "sketch" and not p.get("sketch"):
+            raise FeatureError("A sketch-driven pattern needs 'sketch'")
+        if p["kind"] in ("curve", "chain") and not p.get("path"):
+            raise FeatureError(f"A {p['kind']} pattern needs 'path' (a sketch or 3D sketch)")
+        return
     if p["kind"] == "linear":
         if int(p["count1"]) < 1 or int(p["count2"]) < 1 or int(p["count1"]) * int(p["count2"]) < 2:
             raise FeatureError("A linear pattern needs at least 2 instances")

@@ -21,6 +21,7 @@ from .physics import DRIVE_KINDS, Drive, PhysicsError, PhysicsSettings
 from . import materials as matlib
 from .materials import Material
 from ..drawing.docmix import DrawingDocMixin
+from .asm31 import Asm31Mixin
 from .doc_v28 import DEFAULT_CONFIG, V28Mixin
 
 MATERIALS = {m.name: m.density for m in matlib.LIBRARY}   # name -> density g/cm³ (back-compat)
@@ -169,7 +170,7 @@ def _owners_cached(body, tools, names):
     return memo[key]
 
 
-class Document(V28Mixin, DrawingDocMixin):
+class Document(Asm31Mixin, V28Mixin, DrawingDocMixin):
     def __init__(self):
         self.features: list[Feature] = []
         self.rollback: int | None = None      # evaluate features[:rollback]
@@ -804,7 +805,7 @@ class Document(V28Mixin, DrawingDocMixin):
             B = asm.world_ref(rb, self.obj(b["obj"]).pose)
             P, X = (A, B) if ra["kind"] == "plane" else (B, A)
             m.flip = bool(np.dot(P["n"], X["p"] - P["p"]) < 0)
-        if mtype in ("gear", "rack", "screw"):
+        if mtype in ("gear", "rack", "screw", "linear_coupler"):
             pa_, pb_ = self.obj(a["obj"]).pose, self.obj(b["obj"]).pose
             m.a["R0"] = asm.rotmat(pa_[3:6]).tolist()
             m.b["R0"] = asm.rotmat(pb_[3:6]).tolist()
@@ -955,7 +956,8 @@ class Document(V28Mixin, DrawingDocMixin):
         return out
 
     def interference(self, min_volume=1e-3) -> list[tuple[str, str, float]]:
-        bodies = list(self.placed_bodies().items())
+        skip = {o.name for o in self.objects if o.envelope or o.suppressed}
+        bodies = [(n, b) for n, b in self.placed_bodies().items() if n not in skip]
         hits = []
         for i in range(len(bodies)):
             for j in range(i + 1, len(bodies)):
@@ -2024,7 +2026,7 @@ class Document(V28Mixin, DrawingDocMixin):
         rows: dict = {}
         for o in self.objects:
             b = self.result.bodies.get(o.name)
-            if b is None:
+            if b is None or o.envelope or o.suppressed:
                 continue
             m = self.material_of(o.name)
             mass = b.volume * m.density / 1e6

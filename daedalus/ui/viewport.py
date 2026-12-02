@@ -510,6 +510,10 @@ class Viewport(QWidget):
             oa.sketch.SetVisibility(oa.has_sketch and self.show_sketches and oa.visible and not self.result_hidden
                                     and not (self.isolated and name not in self.isolated))
             self._style(oa, mode, name in sel)
+            op = (getattr(self, "opacities", None) or {}).get(name)
+            if op is not None and op < 1.0:
+                pr = oa.body.GetProperty()
+                pr.SetOpacity(min(pr.GetOpacity(), max(0.05, op)))
         self._apply_section()
         self.render()
 

@@ -38,13 +38,20 @@ TOOLS28 = [
     {"name": "component_pattern",
      "description": ("Pattern / mirror components (instances share the seed's geometry and follow it). action add: "
                      "kind linear (dir1 'X'|[x,y,z], spacing1, count1, dir2, spacing2, count2) | circular (axis "
-                     "'Z' or {p,d}, count, angle) | mirror (plane 'YZ' or {p,n}); seeds [objects]. action set (name + "
-                     "params) | delete (name)."),
+                     "'Z' or {p,d}, count, angle) | mirror (plane 'YZ' or {p,n}, opposite_hand true = mirrored geometry, false "
+                     "= same part turned round) | sketch (source object, sketch: its points / circle centres, ref "
+                     "index) | curve (source, path sketch, count, spacing 0 = spread, align) | chain (source, closed "
+                     "path, spacing = pitch, count 0 = fill, alternate) | holes (source: put a copy in every matching "
+                     "hole, diameter 0 = any, tol); skip [slot indices]; seeds [objects]. action set (name + params) | "
+                     "delete (name)."),
      "input_schema": {"type": "object", "properties": {
          "action": {"type": "string", "enum": ["add", "set", "delete"]}, "kind": S, "name": S,
          "seeds": {"type": "array", "items": S}, "dir1": {}, "spacing1": N, "count1": {"type": "integer"},
          "dir2": {}, "spacing2": N, "count2": {"type": "integer"}, "axis": {}, "count": {"type": "integer"},
-         "angle": N, "plane": {}}, "required": ["action"]}},
+         "angle": N, "plane": {}, "opposite_hand": {"type": "boolean"}, "source": S, "sketch": S,
+         "ref": {"type": "integer"}, "path": S, "spacing": N, "align": {"type": "boolean"},
+         "alternate": {"type": "boolean"}, "diameter": N, "tol": N, "skip": {"type": "array"}},
+         "required": ["action"]}},
     {"name": "set_drawing_view",
      "description": ("Change a drawing view: breaks [{axis:'x'|'y', a, b}] in view mm (broken view, [] removes), "
                      "label, scale, x, y, hidden, broken_out {region [[x,y]…] view mm, depth mm towards you from "
@@ -218,7 +225,9 @@ def run28(doc, name, args):
         return J({"ok": True, "tree": d.tree()})
     if name == "component_pattern":
         a = args["action"]
-        keys = ("dir1", "spacing1", "count1", "dir2", "spacing2", "count2", "axis", "count", "angle", "plane")
+        keys = ("dir1", "spacing1", "count1", "dir2", "spacing2", "count2", "axis", "count", "angle", "plane",
+                "opposite_hand", "source", "sketch", "ref", "path", "spacing", "align", "alternate", "diameter",
+                "tol", "skip")
         if a == "add":
             p = d.add_component_pattern(args["kind"], args["seeds"], checkpoint=False, name=args.get("name"),
                                         **{k: args[k] for k in keys if k in args})

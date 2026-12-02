@@ -46,6 +46,10 @@ MATE_TYPES = {
     "screw": ({("axis", "axis")}, True),                                         # value = lead (mm per turn)
     "cam": ({("profile", "axis"), ("profile", "point"), ("axis", "profile"), ("point", "profile")}, False),
     "slot": ({("slot", "axis"), ("slot", "point"), ("axis", "slot"), ("point", "slot")}, False),
+    # 3.1
+    "profile_center": ({("plane", "plane"), ("axis", "axis")}, False),           # value = offset (mm)
+    "universal_joint": ({("axis", "axis")}, False),                             # value = joint along A (mm)
+    "linear_coupler": ({("axis", "axis"), ("plane", "plane"), ("axis", "plane"), ("plane", "axis")}, True),
 }
 EXTRA_REFS = {"width": ("a2", "b2"), "symmetric": ("c",)}
 RANGE_MATES = ("limit_distance", "limit_angle")
@@ -75,6 +79,8 @@ class Obj:
     mirrored: bool = False               # instance is the mirror image of its source
     pattern: str | None = None           # component pattern that owns this instance
     suppressed: bool = False             # left out of the model (configurations)
+    transparency: float = 0.0            # 0 opaque … 1 invisible (display states)
+    envelope: bool = False               # reference only: no BOM, mass or interference (3.1)
 
     def to_dict(self):
         return asdict(self)
@@ -83,7 +89,8 @@ class Obj:
     def from_dict(cls, d):
         return cls(**{k: d[k] for k in ("name", "color", "visible", "fixed", "pose", "material", "part_no",
                                          "unit_cost", "description", "std", "source", "group", "instance_of",
-                                         "mirrored", "pattern", "suppressed") if k in d})
+                                         "mirrored", "pattern", "suppressed", "transparency", "envelope")
+                      if k in d})
 
 
 @dataclass
@@ -473,6 +480,27 @@ def _residual_v28(m, A, B, pa, pb, X):
         if F["kind"] == "axis":
             out.append(np.cross(d, F["d"]))
         return np.concatenate(out)
+    if t == "profile_center":
+        if ka == kb == "plane":
+            s = -1.0 if not m.flip else 1.0
+            n = A["n"] / (np.linalg.norm(A["n"]) or 1.0)
+            return np.concatenate([A["n"] - s * B["n"], (B["p"] - A["p"]) - n * m.value])
+        d = A["d"] / (np.linalg.norm(A["d"]) or 1.0)
+        return np.concatenate([np.cross(A["d"], B["d"]), (B["p"] - A["p"]) - d * m.value])
+    if t == "universal_joint":
+        da = A["d"] / (np.linalg.norm(A["d"]) or 1.0)
+        db = B["d"] / (np.linalg.norm(B["d"]) or 1.0)
+        J = A["p"] + da * m.value                       # the joint centre on shaft A
+        return np.cross(J - B["p"], db)                 # shaft B's axis passes through it
+    if t == "linear_coupler":
+        if pa is None or pb is None or "t0" not in m.a:
+            return np.zeros(0)
+        da, db = _dirv(A), _dirv(B)
+        da = da / (np.linalg.norm(da) or 1.0)
+        db = db / (np.linalg.norm(db) or 1.0)
+        sa = float((np.asarray(pa[:3]) - np.asarray(m.a["t0"])) @ da)
+        sb = float((np.asarray(pb[:3]) - np.asarray(m.b["t0"])) @ db)
+        return np.array([sb - (-1.0 if m.flip else 1.0) * m.value * sa])
     raise AssemblyError(f"Mate {m.name}: '{t}' doesn't apply to {ka} + {kb}")
 
 
