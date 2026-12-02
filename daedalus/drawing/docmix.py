@@ -65,6 +65,12 @@ class DrawingDocMixin:
                 iso = next((v for v in placed if v["dir"] in ("iso", "dimetric", "trimetric", "oblique")), placed[0])
                 iso["balloons"] = True
                 iso["bom"] = True
+            if placed and (self.result.cutlists or getattr(self.result, "welds", None)):
+                iso = next((v for v in placed if v["dir"] in ("iso", "dimetric", "trimetric", "oblique")), placed[0])
+                if self.result.cutlists:
+                    iso["cutlist"] = iso["cutlist_balloons"] = True
+                if getattr(self.result, "welds", None):
+                    iso["weld_symbols"] = iso["weld_table"] = True
         self.drawings.append(dr)
         dv.regenerate(self, dr)
         self.dirty = True
@@ -325,9 +331,11 @@ class DrawingDocMixin:
 
     def set_drawing_view(self, view: str, drawing: str | None = None, sheet: str | None = None, breaks=None,
                          label: str | None = None, scale: float | None = None, x: float | None = None,
-                         y: float | None = None, hidden: bool | None = None, broken_out=None):
+                         y: float | None = None, hidden: bool | None = None, broken_out=None,
+                         flags: dict | None = None):
         """Change a view: breaks [{"axis": "x"|"y", "a": lo, "b": hi}] in view mm (broken view; [] = none),
-        label, scale, position, hidden lines."""
+        label, scale, position, hidden lines; flags {balloons, bom, cutlist, cutlist_balloons, weld_symbols,
+        weld_table: bool} turn on the tables and symbols that hang off a view."""
         from ..drawing import views as dv
         dr = self.drawing(drawing)
         sh = dr.sheet(sheet)
@@ -351,6 +359,10 @@ class DrawingDocMixin:
             v["y"] = float(y)
         if hidden is not None:
             v["hidden"] = bool(hidden)
+        for k, val in (flags or {}).items():
+            if k not in ("balloons", "bom", "cutlist", "cutlist_balloons", "weld_symbols", "weld_table"):
+                raise FeatureError(f"Unknown view flag '{k}'")
+            v[k] = bool(val)
         if broken_out is not None:
             if broken_out and len(broken_out.get("region") or []) < 3:
                 raise FeatureError("broken_out: {region: [[x,y], …] (≥3 points, view mm), depth: mm from the view "

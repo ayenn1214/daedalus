@@ -140,6 +140,8 @@ class BuildContext:
     flats: dict[str, dict] = field(default_factory=dict)              # sheet-metal flat patterns
     props: dict[str, str] = field(default_factory=dict)               # document properties ({Name} in sketch text)
     surfaces: dict[str, Any] = field(default_factory=dict)            # surface feature -> Face/Shell (v2.8)
+    frames: dict[str, dict] = field(default_factory=dict)             # frame feature -> runs, joints (weldments)
+    welds: dict[str, list] = field(default_factory=dict)              # weld bead feature -> beads
 
     def require_body(self) -> Part:
         if self.body is None or self.body.volume <= 0:
@@ -1088,7 +1090,8 @@ class Sweep(Feature):
         ctx.apply(Part(tool.wrapped) if not isinstance(tool, Part) else tool, p["operation"], self.name)
 
 
-PROFILES = ["square_tube", "rect_tube", "round_tube", "angle", "channel", "flat_bar", "square_bar", "round_bar"]
+PROFILES = ["square_tube", "rect_tube", "round_tube", "angle", "channel", "flat_bar", "square_bar", "round_bar",
+            "custom"]
 
 
 def frame_profile(kind: str, w: float, h: float, t: float, r: float = 0.0):
@@ -1152,6 +1155,23 @@ class Frame(Feature):
               "SHS 100x100x5, HSS6.625x0.280"),
         Param("corner_radius", "float", 0.0, "Outside corner radius of square/rect tubes (mm, 0 = sharp; "
               "standard sections use their own)", minimum=0.0),
+        Param("custom_profile", "text", "", "profile custom: name of a profile in Documents/Daedalus/profiles "
+              "(JSON or DXF)"),
+        Param("pierce", "choice", "center", "Pierce point: where the path runs through the section",
+              ["center", "top_left", "top", "top_right", "left", "right", "bottom_left", "bottom", "bottom_right"]),
+        Param("mirror_profile", "choice", "none", "Mirror the section about its horizontal or vertical axis",
+              ["none", "horizontal", "vertical"]),
+        Param("corner_overrides", "json", [], "Per-corner treatment: [{\"point\": [x, y, z], \"type\": "
+              "\"miter\"|\"butt\"}] overrides 'corners' at that vertex"),
+        Param("trim", "choice", "none", "Trim members that land on another member: none (overlap and join) | "
+              "simple (planar cut at its face) | coped (cut to its outside shape)", ["none", "simple", "coped"]),
+        Param("weld_gap", "float", 0.0, "Gap left for the weld at trimmed ends (mm)", minimum=0.0),
+        Param("cap_position", "choice", "outward", "End caps: outward (add length) | inward (keep the length) | "
+              "internal (plug inside the tube)", ["outward", "inward", "internal"]),
+        Param("cap_inset", "float", 0.0, "Internal end caps: distance in from the end (mm)", minimum=0.0),
+        Param("cap_corner", "choice", "none", "End cap corners", ["none", "chamfer", "fillet"]),
+        Param("cap_corner_size", "float", 0.0, "End cap chamfer / fillet size (mm)", minimum=0.0),
+        Param("sub_weldment", "text", "", "Sub-weldment this frame's members belong to (cut-list folder)"),
     ]
 
     def hss(self):
@@ -1171,6 +1191,10 @@ class Frame(Feature):
         if h is not None:
             kind = {"square": "square_tube", "rect": "rect_tube", "round": "round_tube"}[h.shape]
             return kind, h.B, h.H, h.t, h.ro
+        if p["profile"] == "custom":
+            from .weldments import custom_face, load_profile
+            bb = custom_face(load_profile(p.get("custom_profile") or "")).bounding_box()
+            return "custom", bb.size.X, bb.size.Y, p["thickness"], 0.0
         return p["profile"], p["width"], p["height"], p["thickness"], p.get("corner_radius", 0.0) or 0.0
 
     def kg_per_m(self):
@@ -1178,6 +1202,13 @@ class Frame(Feature):
         h = self.hss()
         if h is not None:
             return H.properties(h)["mass_per_m"]
+        if self.params["profile"] == "custom":
+            from .weldments import custom_face, load_profile
+            try:
+                d = load_profile(self.params.get("custom_profile") or "")
+                return d.get("kg_per_m") or custom_face(d).area * 1e-6 * H.STEEL_DENSITY
+            except Exception:  # noqa: BLE001
+                return None
         kind, w, hh, t, r = self.section()
         try:
             return frame_profile(kind, w, hh, t, r).area * 1e-6 * H.STEEL_DENSITY
@@ -1188,105 +1219,15 @@ class Frame(Feature):
         p = self.params
         if p.get("standard", "custom") != "custom" and p.get("designation"):
             return p["designation"]
+        if p["profile"] == "custom":
+            return p.get("custom_profile") or "custom"
         size = f"{p['width']:g}" if p["profile"] in ("square_tube", "round_tube", "round_bar", "square_bar") \
             else f"{p['width']:g}×{p['height']:g}"
         return f"{p['profile'].replace('_', ' ')} {size}×{p['thickness']:g}"
 
     def build(self, ctx):
-        from build123d import Transition, Wire, sweep
-        p = self.params
-        wires = get_paths(ctx, p["path"])
-        kind, sw, sh, st, sr = self.section()
-        face = frame_profile(kind, sw, sh, st, sr)
-        depth = max(sw, sh)
-        members, solids = [], []
-        runs = wires if p["corners"] == "miter" else [Wire([e]) for w in wires for e in w.edges()]
-        for w in runs:
-            pl = _path_frame(w, p["rotation"])
-            try:
-                solids.append(sweep(pl * face, w, transition=Transition.RIGHT))
-            except Exception as e:  # noqa: BLE001
-                raise FeatureError(f"Member sweep failed — section may be too big for a bend ({e})") from e
-            es = w.edges()
-            for i, e in enumerate(es):
-                lp = e.length
-                if p["corners"] == "miter":   # long-point length at mitred ends
-                    for j in (i - 1, i + 1):
-                        if 0 <= j < len(es) or (w.is_closed and len(es) > 1):
-                            o = es[j % len(es)]
-                            ta = e.tangent_at(0 if j < i else 1)
-                            tb = o.tangent_at(1 if j < i else 0)
-                            dev = math.acos(max(-1, min(1, ta.dot(tb))))
-                            lp += depth / 2 * math.tan(dev / 2) if dev > 1e-6 else 0
-                members.append({"length": round(e.length, 2), "long_point": round(lp, 2),
-                                "straight": e.geom_type.name == "LINE"})
-        # T-joints: a run end lying on another run's interior (not at its ends)
-        ends_info = []
-        for w in runs:
-            for t_ in (0.0, 1.0):
-                pt = w.position_at(t_)
-                hit = False
-                for o in runs:
-                    if o is w:
-                        continue
-                    if o.distance_to(pt) < 1e-6 and min((o.position_at(0) - pt).length,
-                                                        (o.position_at(1) - pt).length) > 1e-6:
-                        hit = True
-                ends_info.append((w, t_, pt, hit))
-        if p["cope"]:
-            k = 0
-            for w in runs:
-                n_e = len(w.edges())
-                for t_ in (0.0, 1.0):
-                    info = next(x for x in ends_info if x[0] is w and x[1] == t_)
-                    if info[3]:
-                        idx = k if t_ == 0.0 else k + n_e - 1
-                        members[idx]["length"] = round(members[idx]["length"] - depth / 2, 2)
-                        members[idx]["long_point"] = round(members[idx]["long_point"] - depth / 2, 2)
-                        members[idx]["coped"] = True
-                k += n_e
-        if p["end_caps"] and kind in ("square_tube", "rect_tube", "round_tube"):
-            from build123d import Face as _F
-            f0 = face.faces()[0] if hasattr(face, "faces") else face
-            outer = _F(f0.outer_wire())
-            connected = {id(w): set() for w in runs}
-            for w in runs:
-                for t_ in (0.0, 1.0):
-                    pt = w.position_at(t_)
-                    if any(o is not w and o.distance_to(pt) < 1e-6 for o in runs) or w.is_closed:
-                        connected[id(w)].add(t_)
-            ncap = 0
-            for w in runs:
-                for t_ in (0.0, 1.0):
-                    if t_ in connected[id(w)]:
-                        continue
-                    pl = _path_frame(w, p["rotation"]) if t_ == 0.0 else None
-                    if pl is None:
-                        tan = w.tangent_at(1.0).normalized()
-                        up = Vector(0, 0, 1) if abs(tan.Z) < 0.99 else Vector(1, 0, 0)
-                        pl = Plane(origin=w.position_at(1.0), x_dir=up.cross(tan).normalized(), z_dir=tan)
-                        if p["rotation"]:
-                            pl = pl.rotated((0, 0, p["rotation"]))
-                        cap = extrude(pl * outer, p["cap_thickness"])
-                    else:
-                        cap = extrude(pl * outer, -p["cap_thickness"])
-                    solids.append(cap)
-                    ncap += 1
-            if ncap:
-                members.append({"length": p["cap_thickness"], "long_point": p["cap_thickness"], "straight": True,
-                                "item": "end cap", "qty_caps": ncap})
-        tool = solids[0]
-        for sld in solids[1:]:
-            tool = tool + sld
-        ctx.apply(Part(tool.wrapped) if not isinstance(tool, Part) else tool, p["operation"], self.name)
-        welds = sum(1 for x in ends_info if x[3])
-        kgm = self.kg_per_m()
-        ctx.cutlists[self.name] = [dict(m, section=(f"End cap t{p['cap_thickness']:g}" if m.get("item") else
-                                                    self.summary()),
-                                        kg_per_m=None if m.get("item") else kgm) for m in members
-                                   for _ in range(m.get("qty_caps", 1))]
-        if ctx.cutlists[self.name]:
-            ctx.cutlists[self.name][0]["joints"] = welds
+        from .weldments import build_frame
+        build_frame(self, ctx)
 
 
 class Imported(Feature):
@@ -1336,3 +1277,7 @@ FEATURE_TYPES.update({c.TYPE: c for c in _V28_TYPES + _SM2_TYPES})
 from .features_hss import NEW_TYPES as _HSS_TYPES  # noqa: E402
 
 FEATURE_TYPES.update({c.TYPE: c for c in _HSS_TYPES})
+
+from .weldments import NEW_TYPES as _WELD_TYPES  # noqa: E402
+
+FEATURE_TYPES.update({c.TYPE: c for c in _WELD_TYPES})

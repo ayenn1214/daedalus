@@ -48,10 +48,12 @@ TOOLS28 = [
     {"name": "set_drawing_view",
      "description": ("Change a drawing view: breaks [{axis:'x'|'y', a, b}] in view mm (broken view, [] removes), "
                      "label, scale, x, y, hidden, broken_out {region [[x,y]…] view mm, depth mm towards you from "
-                     "the view centre} (broken-out section; {} removes)."),
+                     "the view centre} (broken-out section; {} removes), flags {balloons, bom, cutlist, cutlist_balloons, "
+                     "weld_symbols, weld_table: bool} (tables and symbols that hang off the view)."),
      "input_schema": {"type": "object", "properties": {
          "drawing": S, "view": S, "breaks": {"type": "array"}, "label": S, "scale": N, "x": N, "y": N,
-         "hidden": {"type": "boolean"}, "broken_out": {"type": "object"}}, "required": ["view"]}},
+         "hidden": {"type": "boolean"}, "broken_out": {"type": "object"}, "flags": {"type": "object"}},
+         "required": ["view"]}},
     {"name": "align_drawing_view",
      "description": ("Line a drawing view up with another view (or the sheet centre): direction horizontal (same "
                      "height) | vertical (same x), by origin (both views' model origins line up) | center (the "
@@ -229,7 +231,7 @@ def run28(doc, name, args):
     if name == "set_drawing_view":
         v = d.set_drawing_view(args["view"], args.get("drawing"), breaks=args.get("breaks"), label=args.get("label"),
                                scale=args.get("scale"), x=args.get("x"), y=args.get("y"), hidden=args.get("hidden"),
-                               broken_out=args.get("broken_out"))
+                               broken_out=args.get("broken_out"), flags=args.get("flags"))
         return J({"ok": True, "id": v["id"], "bbox": v.get("_bbox"), "break_shift": v.get("_break_shift")})
     if name == "align_drawing_view":
         v = d.align_drawing_view(args["view"], args.get("to", ""), args.get("direction", "horizontal"),

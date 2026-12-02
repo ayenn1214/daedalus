@@ -447,10 +447,19 @@ class Gusset(Feature):
         Param("offset", "float", 12.7, "Start the plate this far from the corner (half the member width)",
               minimum=0.0),
         Param("corners", "text", "all", "'all' or comma-separated corner numbers"),
+        Param("shape", "choice", "triangular", "triangular | polygonal (square-ended legs, see end_length)",
+              ["triangular", "polygonal"]),
+        Param("leg2", "float", 0.0, "Second leg (mm, 0 = same as leg)", minimum=0.0),
+        Param("end_length", "float", 10.0, "Polygonal: length of the square ends of the legs (mm)", minimum=0.0),
+        Param("corner_chamfer", "float", 0.0, "Clip the inside corner for the weld (mm)", minimum=0.0),
+        Param("side", "choice", "both", "Thickness: both sides of the layout plane | inner | outer",
+              ["both", "inner", "outer"]),
+        Param("shift", "float", 0.0, "Move the plates along their normal (mm)"),
     ]
 
     def summary(self):
-        return f"{self.params['leg']:g} mm × t{self.params['thickness']:g}"
+        p = self.params
+        return f"{p.get('shape', 'triangular')} {p['leg']:g} mm × t{p['thickness']:g}"
 
     def build(self, ctx):
         p = self.params
@@ -479,19 +488,32 @@ class Gusset(Feature):
         if not corners:
             raise FeatureError("No corners between straight members")
         plates = []
+        l1, l2 = p["leg"], (p.get("leg2") or 0) or p["leg"]
         for P, u1, u2 in corners:
             off = p["offset"]
-            A = P + u1 * (off + p["leg"]) + u2 * off
-            B = P + u2 * (off + p["leg"]) + u1 * off
+            A = P + u1 * (off + l1) + u2 * off
+            B = P + u2 * (off + l2) + u1 * off
             Cc = P + (u1 + u2) * off
             n = u1.cross(u2).normalized()
-            f = Face(Wire.make_polygon([Cc, A, B], close=True))
-            plates.append(extrude(f, p["thickness"] / 2, dir=n, both=True))
+            c = p.get("corner_chamfer") or 0.0
+            pts = [Cc + u1 * c, A] if c > 0 else [Cc, A]
+            if p.get("shape") == "polygonal":
+                e = min(p.get("end_length") or 0.0, l1 * 0.9, l2 * 0.9)
+                pts += [A + u2 * e, B + u1 * e]
+            pts += [B] + ([Cc + u2 * c] if c > 0 else [])
+            f = Face(Wire.make_polygon(pts, close=True))
+            side, th = p.get("side", "both"), p["thickness"]
+            if p.get("shift"):
+                f = f.moved(Location(tuple(n * p["shift"])))
+            if side == "both":
+                plates.append(extrude(f, th / 2, dir=n, both=True))
+            else:
+                plates.append(extrude(f, th, dir=n if side == "outer" else -n))
         tool = plates[0]
         for s in plates[1:]:
             tool = tool + s
         ctx.apply(Part(tool.wrapped) if not isinstance(tool, Part) else tool, "join", self.name)
-        ctx.cutlists[self.name] = [{"section": f"Gusset plate t{p['thickness']:g}, legs {p['leg']:g}",
+        ctx.cutlists[self.name] = [{"section": f"Gusset plate t{p['thickness']:g}, legs {l1:g}×{l2:g}",
                                     "length": round(p["leg"], 2), "long_point": round(p["leg"], 2), "straight": True,
                                     "weld_mm": round(2 * p["leg"], 1)} for _ in corners]
 

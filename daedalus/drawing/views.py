@@ -977,6 +977,46 @@ def mark_primary(views):
                 covered.append(list(w))
 
 
+def _feature_pose(doc, view, obj):
+    from ..core.assembly import pose_matrix
+    poses = doc.display_poses() if view.get("exploded") else {o.name: o.pose for o in doc.objects}
+    return pose_matrix(poses[obj]) if obj in poses else np.eye(4)
+
+
+def weld_marks(doc, view) -> list[dict]:
+    """Weld symbols for a view: one per weld bead joint, at the projected joint."""
+    if not view.get("_basis"):
+        return []
+    d, u, r = (np.asarray(x) for x in view["_basis"])
+    center = np.asarray(view["center"], float)
+    out = []
+    fo = getattr(doc.result, "feature_obj", {}) or {}
+    for feat, rows in (getattr(doc.result, "welds", {}) or {}).items():
+        M = _feature_pose(doc, view, fo.get(feat))
+        for w in rows:
+            P = (M @ np.array([*w["at"], 1.0]))[:3]
+            out.append({**w, "feature": feat, "p": _project_point(P, center, d, u, r)})
+    return out
+
+
+def cutlist_balloons(doc, view) -> list[dict]:
+    """Cut-list item numbers at a member of each item."""
+    if not view.get("_basis"):
+        return []
+    from ..core.weldments import cut_list_items
+    d, u, r = (np.asarray(x) for x in view["_basis"])
+    center = np.asarray(view["center"], float)
+    fo = getattr(doc.result, "feature_obj", {}) or {}
+    out = []
+    for row in cut_list_items(doc):
+        if not row.get("mids"):
+            continue
+        M = _feature_pose(doc, view, fo.get(row["feature"]))
+        P = (M @ np.array([*row["mids"][0], 1.0]))[:3]
+        out.append({"item": row["item"], "p": _project_point(P, center, d, u, r)})
+    return out
+
+
 def balloons(doc, sheet: Sheet, view):
     """Item balloons for an assembly view: one per BOM row, at a visible object's projected centre."""
     if not view.get("_basis"):

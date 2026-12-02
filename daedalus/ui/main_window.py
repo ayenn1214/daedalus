@@ -3206,24 +3206,8 @@ class MainWindow(QMainWindow):
                 f"<b>{a}</b> × <b>{b}</b>: {v:g} mm³" for a, b, v in hits))
 
     def cut_list(self):
-        rows = self.doc.cut_list()
-        if not rows:
-            return self._need("No Frame features yet.")
-        from ..core import units as U
-        body = "".join(f"<tr><td>{r['qty']}</td><td>{r['section']}</td><td align=right>{U.fmt(r['length'])}</td>"
-                       f"<td align=right>{U.fmt(r['long_point'])}</td>"
-                       f"<td align=right>{U.fmt(r['total_kg'], 'mass') if r.get('total_kg') else ''}</td></tr>"
-                       for r in rows)
-        total = sum(r["qty"] * r["length"] for r in rows)
-        wt = sum(r.get("total_kg") or 0 for r in rows)
-        QMessageBox.information(
-            self, "Cut list",
-            "<table cellspacing=6><tr><th>Qty</th><th>Section</th><th>Centerline</th><th>Long point</th>"
-            "<th>Weight</th></tr>"
-            f"{body}</table><p>Total centerline: {U.fmt(total)}" +
-            (f" · total weight {U.fmt(wt, 'mass')}" if wt else "") + "</p>"
-            f"<p style='color:{theme.MUTED}'>Long point includes mitre allowance at chain corners; "
-            "members meeting at junctions overlap and are joined.</p>")
+        from .weldment_ui import open_cut_list
+        open_cut_list(self)
 
     def _undo(self):
         if self._sketching and self.doc.get(self._sketching[0]).TYPE == "sketch3d":

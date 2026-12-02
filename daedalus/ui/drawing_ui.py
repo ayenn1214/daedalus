@@ -963,9 +963,13 @@ class ViewDialog(QDialog):
         self.expl.setChecked(bool(v.get("exploded")))
         self.bal = QCheckBox("Balloons + BOM")
         self.bal.setChecked(bool(v.get("balloons")))
+        self.cut = QCheckBox("Weldment cut list + item balloons")
+        self.cut.setChecked(bool(v.get("cutlist")))
+        self.weld = QCheckBox("Weld symbols + weld table")
+        self.weld.setChecked(bool(v.get("weld_symbols")))
         f.addRow("Label", self.label)
         f.addRow("Scale", self.scale)
-        for w in (self.hidden, self.annot, self.expl, self.bal):
+        for w in (self.hidden, self.annot, self.expl, self.bal, self.cut, self.weld):
             f.addRow(w)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.accepted.connect(self.accept)
@@ -983,6 +987,8 @@ class ViewDialog(QDialog):
         v["annotate"] = self.annot.isChecked()
         v["exploded"] = self.expl.isChecked()
         v["balloons"] = v["bom"] = self.bal.isChecked()
+        v["cutlist"] = v["cutlist_balloons"] = self.cut.isChecked()
+        v["weld_symbols"] = v["weld_table"] = self.weld.isChecked()
 
 
 # ----------------------------------------------------------------- page

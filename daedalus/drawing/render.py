@@ -355,6 +355,96 @@ def bom_table(doc, sheet: Sheet, at=None, drawing=None):
     return out
 
 
+def _table(cols, rows, x0, ytop, layer, rh=6.0):
+    tw = sum(w for _, w in cols)
+    out, y = [], ytop
+    for row in [None, *rows]:
+        out.append(_rect(x0, y - rh, x0 + tw, y, "thin", layer))
+        x = x0
+        vals = [c for c, _ in cols] if row is None else row
+        for (lab, w), v in zip(cols, vals):
+            out.append({"t": "line", "a": [x, y - rh], "b": [x, y], "style": "thin", "layer": layer})
+            out.append(_text([x + 1.2, y - rh + 1.6], str(v)[: int(w / 1.9)], 2.5 if row is None else 2.8,
+                             layer=layer))
+            x += w
+        y -= rh
+    return out
+
+
+def cutlist_table(doc, sheet: Sheet, at=None, drawing=None):
+    """Weldment cut list: item, qty, description, length, angles, mass — top right of the sheet."""
+    from ..core.weldments import cut_list_items
+    try:
+        items = cut_list_items(doc)
+    except Exception:  # noqa: BLE001
+        return []
+    if not items:
+        return []
+    cols = [("ITEM", 11), ("QTY", 10), ("DESCRIPTION", 58), ("LENGTH", 20), ("ANGLE 1", 16), ("ANGLE 2", 16),
+            ("KG", 14)]
+    W, H = sheet.dims()
+    tw = sum(w for _, w in cols)
+    if at is None:
+        at = [W - 10 - tw, H - 10]
+        if drawing is not None:
+            from . import practice as P
+            try:
+                fx0, fy0, fx1, fy1 = P.frame_rect(drawing, sheet)
+                at = [max(fx0, fx1) - tw, max(fy0, fy1)]
+            except Exception:  # noqa: BLE001
+                pass
+    rows = []
+    for r in items:
+        desc = r.get("description") or r["section"]
+        rows.append([r["item"], r["qty"], desc, f"{r['long_point']:g}" if r.get("long_point") is not None else "",
+                     f"{r['angle1']:g}°" if r.get("angle1") else "", f"{r['angle2']:g}°" if r.get("angle2") else "",
+                     f"{r['total_kg']:g}" if r.get("total_kg") else ""])
+    return _table(cols, rows, at[0], at[1], "CUTLIST")
+
+
+def weld_table_prims(doc, sheet: Sheet, at=None, drawing=None):
+    from ..core.weldments import weld_table
+    rows = weld_table(doc)
+    if not rows:
+        return []
+    cols = [("WELD", 12), ("TYPE", 18), ("SIZE", 14), ("LENGTH", 18), ("PROCESS", 22)]
+    tw = sum(w for _, w in cols)
+    W, H = sheet.dims()
+    at = at or [10 + 2, 10 + 6.0 * (len(rows) + 1) + 2]
+    data = [[i + 1, r["type"], f"{r['size']:g}", f"{r['length']:g}", r.get("process", "")]
+            for i, r in enumerate(rows)]
+    return _table(cols, data, at[0], at[1], "WELDS")
+
+
+def weld_symbol(p, w, i=0):
+    """AWS / ISO 2553 style weld symbol: arrow to the joint, reference line, fillet triangle (or groove V) with
+    the size, all-around circle, process in the tail."""
+    ang = math.radians(35 + 50 * (i % 4))
+    k = [p[0] + 14 * math.cos(ang), p[1] + 14 * math.sin(ang)]
+    sgn = 1 if math.cos(ang) >= 0 else -1
+    e = [k[0] + 22 * sgn, k[1]]
+    L = "WELD"
+    out = [{"t": "line", "a": k, "b": p, "style": "dim", "layer": L},
+           _arrow(p, ((p[0] - k[0]) / 14, (p[1] - k[1]) / 14), 2.5),
+           {"t": "line", "a": k, "b": e, "style": "dim", "layer": L}]
+    out[1]["layer"] = L
+    mx = (k[0] + e[0]) / 2
+    if w.get("type") == "groove":
+        out += [{"t": "line", "a": [mx - 2.5, k[1] - 4], "b": [mx, k[1]], "style": "dim", "layer": L},
+                {"t": "line", "a": [mx + 2.5, k[1] - 4], "b": [mx, k[1]], "style": "dim", "layer": L}]
+    else:
+        out.append({"t": "poly", "pts": [[mx - 2, k[1]], [mx - 2, k[1] - 4], [mx + 2, k[1]]], "closed": True,
+                    "style": "dim", "layer": L})
+    out.append(_text([mx - 3.5, k[1] - 3.8], f"{w.get('size', 0):g}", 2.5, "right", L))
+    if w.get("all_around"):
+        out.append({"t": "circle", "c": k, "r": 1.6, "style": "dim", "layer": L})
+    if w.get("process"):
+        out += [{"t": "line", "a": e, "b": [e[0] + 3 * sgn, e[1] + 3], "style": "dim", "layer": L},
+                {"t": "line", "a": e, "b": [e[0] + 3 * sgn, e[1] - 3], "style": "dim", "layer": L},
+                _text([e[0] + 4 * sgn, e[1] - 1], w["process"], 2.5, "left" if sgn > 0 else "right", L)]
+    return out
+
+
 def flatten(doc, drawing: Drawing, sheet: Sheet, include_views=True):
     """Every primitive of the sheet in sheet mm, dimensions kept as 'dim' prims."""
     opts = drawing.options
@@ -405,8 +495,23 @@ def flatten(doc, drawing: Drawing, sheet: Sheet, include_views=True):
                 ang = math.radians(30 + 37 * i)
                 at = [p[0] + 18 * math.cos(ang), p[1] + 18 * math.sin(ang)]
                 out.append({"t": "balloon", "p": p, "at": at, "text": str(b["item"]), "style": "dim", "layer": "DIM"})
+        if v.get("weld_symbols"):
+            from .views import weld_marks
+            for i, w in enumerate(weld_marks(doc, v)):
+                out += weld_symbol(_xf(w["p"], v), w, i)
+        if v.get("cutlist_balloons"):
+            from .views import cutlist_balloons
+            for i, b in enumerate(cutlist_balloons(doc, v)):
+                p = _xf(b["p"], v)
+                ang = math.radians(60 + 41 * i)
+                at = [p[0] + 16 * math.cos(ang), p[1] + 16 * math.sin(ang)]
+                out.append({"t": "balloon", "p": p, "at": at, "text": str(b["item"]), "style": "dim", "layer": "DIM"})
     if drawing.options.bom and any(v.get("bom") for v in sheet.views):
         out += bom_table(doc, sheet, drawing=drawing)
+    if any(v.get("cutlist") for v in sheet.views):
+        out += cutlist_table(doc, sheet, drawing=drawing)
+    if any(v.get("weld_table") for v in sheet.views):
+        out += weld_table_prims(doc, sheet, drawing=drawing)
     from .annot import revision_table
     from .practice import frame_rect
     out += revision_table(sheet, frame_rect(drawing, sheet) if sheet.dims()[0] else None)

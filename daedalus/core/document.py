@@ -43,6 +43,8 @@ class RebuildResult:
     threads: dict = field(default_factory=dict)         # cosmetic threads (by feature)
     planes: dict = field(default_factory=dict)          # reference plane feature -> (Plane, object)
     surfaces: dict = field(default_factory=dict)        # surface feature -> (shape, object)   (v2.8)
+    welds: dict = field(default_factory=dict)           # weld bead feature -> beads
+    frames: dict = field(default_factory=dict)          # frame feature -> runs, joints
     errors: dict[str, str] = field(default_factory=dict)
     ms: float = 0.0
 
@@ -173,6 +175,7 @@ class Document(V28Mixin, DrawingDocMixin):
         self.rollback: int | None = None      # evaluate features[:rollback]
         self.material = matlib.DEFAULT
         self.custom_materials: dict[str, dict] = {}
+        self.ext: dict = {}                 # 3.1: cut-list props, display states, mate positions, comments, …
         self.path: Path | None = None
         self.imported_step: str | None = None
         self.result = RebuildResult()
@@ -1396,6 +1399,7 @@ class Document(V28Mixin, DrawingDocMixin):
         by_name = {f.name: f for f in eff}
         bodies, display, status, issues, cutlists = {}, {}, {}, {}, {}
         flats, threads, planes, surfaces = {}, {}, {}, {}
+        welds, frames = {}, {}
         makers_layers, makers_owners = {}, {}
         cfg_objs = self.config().get("objects", {}) if self.active_config != DEFAULT_CONFIG else {}
         for o in self.objects:
@@ -1459,6 +1463,8 @@ class Document(V28Mixin, DrawingDocMixin):
             status.update(ctx.sketch_status)
             issues.update(ctx.sketch_issues)
             cutlists.update(ctx.cutlists)
+            welds.update(getattr(ctx, "welds", {}))
+            frames.update(getattr(ctx, "frames", {}))
             flats.update({k: {**v, "object": o.name} for k, v in ctx.flats.items()})
             threads.update({k: {**v, "object": o.name} for k, v in ctx.threads.items()})
             planes.update({k: (v, o.name) for k, v in ctx.planes.items()})
@@ -1500,6 +1506,7 @@ class Document(V28Mixin, DrawingDocMixin):
                                     face_owner_by_obj=_LazyMap(makers_owners))
         self.result.flats, self.result.threads, self.result.planes = flats, threads, planes
         self.result.surfaces = surfaces
+        self.result.welds, self.result.frames = welds, frames
         self.solve_assembly()
         self._finish_result()
         self.result.ms = (time.perf_counter() - t0) * 1000
@@ -1560,6 +1567,14 @@ class Document(V28Mixin, DrawingDocMixin):
             if all(abs(p.Z) < tol for p in loc):
                 out.append([(p.X, p.Y) for p in loc])
         return out
+
+    @property
+    def cutlist_props(self) -> dict:
+        return self.ext.setdefault("cutlist_props", {})
+
+    @cutlist_props.setter
+    def cutlist_props(self, v):
+        self.ext["cutlist_props"] = v
 
     # ------------------------------------------------------- evaluation
     def cut_list(self) -> list[dict]:
@@ -1676,6 +1691,7 @@ class Document(V28Mixin, DrawingDocMixin):
             "export_options": getattr(self, "export_options", {}),
             "cam": getattr(self, "cam", {}),
             "features": [f.to_dict() for f in self.features],
+            **({"ext": self.ext} if getattr(self, "ext", None) else {}),
             **self._v28_dict(),
         }
 
@@ -1715,6 +1731,8 @@ class Document(V28Mixin, DrawingDocMixin):
             self.features.append(cls(fd["name"], fd.get("params"), fd.get("suppressed", False),
                                      layer=lay, obj=ob))
         self.custom_materials = dict(d.get("custom_materials", {}))
+        import copy as _copy
+        self.ext = _copy.deepcopy(d.get("ext", {}))
         self.material = matlib.canonical(d.get("material", self.material))
         for o in self.objects:
             if o.material:

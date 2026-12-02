@@ -665,6 +665,9 @@ from .tools28 import NAMES as _NAMES28, TOOLS28, run28  # noqa: E402
 # every tool name appears once — the API rejects a request with duplicate tool names.
 TOOLS += [t for t in DIMS_TOOLS if t["name"] not in {x["name"] for x in TOOLS} and t["name"] not in _NAMES28]
 TOOLS += [t for t in TOOLS28 if t["name"] not in {x["name"] for x in TOOLS}]
+from .tools31 import NAMES as _NAMES31, TOOLS31, run31  # noqa: E402
+
+TOOLS += [t for t in TOOLS31 if t["name"] not in {x["name"] for x in TOOLS}]
 
 
 def _item(x: dict) -> dict:
@@ -1161,6 +1164,10 @@ class ToolExecutor:
         try:
             if name in _NAMES28:
                 out = run28(self.doc, name, args)
+                if out is not None:
+                    return out, False
+            if name in _NAMES31:
+                out = run31(self.doc, name, args)
                 if out is not None:
                     return out, False
             if name in DIMS_NAMES or name in {t["name"] for t in NEW_TOOLS}:
