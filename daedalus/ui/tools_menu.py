@@ -65,7 +65,8 @@ def build(window):
         bind_keys(window)
     rm = t.addMenu("DIMS reports")
     rm.aboutToShow.connect(lambda m=rm: _fill_reports(window, m))
-    #INTEGRATIONS
+    t.addSeparator()
+    _integrations(window, t, act)
     return t
 
 
@@ -187,7 +188,7 @@ def bind_keys(window):
 class MacrosDialog(QDialog):
     def __init__(self, window):
         super().__init__(window)
-        self.window = window
+        self.win = window
         self.setWindowTitle("Macros")
         self.resize(560, 380)
         v = QVBoxLayout(self)
@@ -218,7 +219,7 @@ class MacrosDialog(QDialog):
 
     def run(self):
         p = self.cur()
-        if p and run_macro(self.window, p):
+        if p and run_macro(self.win, p):
             self.accept()
 
     def edit(self):
@@ -237,7 +238,7 @@ class MacrosDialog(QDialog):
             if keys.strip() and not k:
                 return QMessageBox.warning(self, "Shortcut", f"'{keys}' isn't a key combination")
             MC.bind(p.name, k)
-            bind_keys(self.window)
+            bind_keys(self.win)
             self.fill()
 
     def delete(self):
@@ -245,7 +246,7 @@ class MacrosDialog(QDialog):
         if p and QMessageBox.question(self, "Delete macro", f"Delete {p.name}?") == QMessageBox.Yes:
             MC.bind(p.name, "")
             p.unlink(missing_ok=True)
-            bind_keys(self.window)
+            bind_keys(self.win)
             self.fill()
 
     def folder(self):

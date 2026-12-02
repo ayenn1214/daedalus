@@ -23,7 +23,7 @@ def _adds(info) -> str:
 class PluginsDialog(QDialog):
     def __init__(self, window=None, parent=None):
         super().__init__(parent or window)
-        self.window = window
+        self.win = window
         self.setWindowTitle("Plugins")
         self.resize(900, 520)
         v = QVBoxLayout(self)

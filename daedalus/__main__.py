@@ -94,6 +94,11 @@ def main():
             plugins.load_all()
         except Exception:  # noqa: BLE001
             pass
+    try:                                              # Settings ▸ PDM: Daedalus check-ins go to the vault too
+        from .links import pdm
+        pdm.install_hooks()
+    except Exception:  # noqa: BLE001
+        pass
     if mods_flag is None:
         from PySide6.QtCore import QSettings
         mods = MOD.load(QSettings("Daedalus", "Daedalus"))

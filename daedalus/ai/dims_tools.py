@@ -64,13 +64,34 @@ DIMS_TOOLS = [
                                               "required": ["part"]}},
          "every_supplier": {"type": "boolean"}, "log": {"type": "boolean"}}}},
     {"name": "dims_catalog",
-     "description": "Supplier catalog (McMaster-Carr API when set up): look up a vendor part number (description, "
-                    "specs, price tiers, discontinued → replacement, 3-D model); action add = new DIMS part from it; "
-                    "update = put its price tiers on an existing part; refresh = fresh prices on every part using "
-                    "that vendor.",
+     "description": "Supplier catalog (McMaster-Carr, Digi-Key, Mouser — through their APIs when set up): look up a "
+                    "vendor part number (description, specs, price tiers, discontinued → replacement, 3-D model); "
+                    "action add = new DIMS part from it; update = put its price tiers on an existing part; refresh = "
+                    "fresh prices on every part using that vendor. Misumi / Fastenal / Grainger have no API: "
+                    "action price_file imports the price list file their rep sends (path).",
      "input_schema": {"type": "object", "properties": {
-         "vendor_part_number": _S, "action": {"type": "string", "enum": ["lookup", "add", "update", "refresh"]},
+         "vendor_part_number": _S, "action": {"type": "string", "enum": ["lookup", "add", "update", "refresh",
+                                                                         "price_file"]},
+         "vendor": {"type": "string", "description": "McMaster-Carr (default), Digi-Key, Mouser, or for price_file "
+                                                     "the vendor's name as on the parts"},
+         "path": {"type": "string", "description": "price_file: the CSV / Excel file"},
          "part": _S}}},
+    {"name": "dims_tracking",
+     "description": "Shipment tracking on part orders. action add = put a tracking number on an order (order id, or "
+                    "the part's open order; po = every open order on that PO; carrier recognised from the number "
+                    "unless given); list = open orders' tracking with status; refresh = fetch status / expected "
+                    "delivery from UPS / FedEx / Canada Post where their API keys are set. Gives the carrier's "
+                    "tracking link.",
+     "input_schema": {"type": "object", "properties": {
+         "action": {"type": "string", "enum": ["add", "list", "refresh"]}, "number": _S, "order": _S, "part": _S,
+         "po": _S, "carrier": {"type": "string", "enum": ["ups", "fedex", "canadapost", "purolator", "dhl", "other"]}},
+         "required": ["action"]}},
+    {"name": "dims_print_labels",
+     "description": "Print QR part labels (or bin labels) on the default label printer (Zebra ZPL, Brother / any "
+                    "driver printer, or a PDF in Documents/DIMS). parts: names / part numbers; bins: true = every "
+                    "bin's label.",
+     "input_schema": {"type": "object", "properties": {
+         "parts": {"type": "array", "items": _S}, "bins": _B, "copies": _N}}},
     {"name": "dims_shortages",
      "description": "Cross-project shortages: total demand of every project a part is on vs stock.",
      "input_schema": {"type": "object", "properties": {}}},
@@ -592,14 +613,25 @@ class DimsToolExecutor:
 
     def _dims_catalog(self, a):
         from ..inventory import catalog as CAT
-        if not CAT.configured() and not getattr(self, "catalog_provider", None):
-            return _j({"ok": False, "note": "McMaster-Carr's API isn't set up (Settings ▸ Suppliers). Website: " +
-                       CAT.search_url("McMaster-Carr", a.get("vendor_part_number") or "")})
-        prov = getattr(self, "catalog_provider", None) or CAT.McMaster()
+        from ..inventory import suppliers as SUP
+        vendor = a.get("vendor") or "McMaster-Carr"
         act = a.get("action") or "lookup"
+        if act == "price_file":
+            if not a.get("path"):
+                raise ValueError("price_file needs path (the CSV / Excel price list)")
+            r = SUP.import_price_file(self.inv, vendor, self.attachments.get(a["path"], a["path"]))
+            if r["updated"]:
+                self._commit(f"{len(r['updated'])} {vendor} price(s) from the price file")
+            return _j(r)
+        prov = getattr(self, "catalog_provider", None)
+        if prov is None or getattr(prov, "name", vendor) != vendor:
+            prov = SUP.provider(vendor) if vendor in SUP.API_VENDORS else None
+        if prov is None:
+            return _j({"ok": False, "note": f"{vendor}'s API isn't set up (Settings ▸ Suppliers). Website: " +
+                       CAT.search_url(vendor, a.get("vendor_part_number") or "")})
         if act == "refresh":
             r = CAT.refresh_prices(self.inv, prov)
-            self._commit(f"{r['updated']} McMaster-Carr price(s) refreshed")
+            self._commit(f"{r['updated']} {prov.name} price(s) refreshed")
             return _j(r)
         info = prov.product(a["vendor_part_number"])
         if act == "add":
@@ -1059,6 +1091,52 @@ class DimsToolExecutor:
         p = inv.part(o.get("partId"))
         self._commit(f"Received order: {inv.received_qty(o):g} × {(p or {}).get('name', '?')}")
         return _j({"ok": True, "order": o, "stock": M.num((p or {}).get("currentStock"))})
+
+    def _dims_tracking(self, a):
+        from ..inventory import shipping as SH
+        inv, act = self.inv, a.get("action") or "list"
+        if act == "add":
+            if a.get("po"):
+                n = SH.add_tracking_to_po(inv, a["po"], a["number"], a.get("carrier"))
+                if not n:
+                    raise LookupError(f"No open orders on PO {a['po']}")
+                self._commit(f"Tracking added to {n} order(s) on PO {a['po']}")
+                c = a.get("carrier") or SH.detect(a["number"])[0]
+                return _j({"ok": True, "orders": n, "carrier": SH.CARRIERS[c], "link": SH.track_url(c, a["number"])})
+            if a.get("order"):
+                o = next((x for x in inv.partOrders if x["id"] == a["order"]), None)
+            else:
+                pid = self.find_part(a["part"])["id"]
+                o = next((x for x in inv.open_part_orders() if x.get("partId") == pid), None)
+            if o is None:
+                raise LookupError("No open order found — give order, part or po")
+            t = SH.add_tracking(o, a["number"], a.get("carrier"))
+            self._commit("Tracking number added")
+            return _j({"ok": True, "tracking": t, "link": SH.track_url(t["carrier"], t["number"])})
+        if act == "refresh":
+            r = SH.refresh_open(inv)
+            if r["updated"]:
+                self._commit(f"Tracking checked ({r['updated']})")
+        else:
+            r = {}
+        return _j({**r, "orders": [{"order": o["id"], "part": (inv.part(o.get("partId")) or {}).get("name"),
+                                    "po": o.get("poNumber") or "", "vendor": o.get("vendorName") or "",
+                                    "tracking": [{**t, "carrier": SH.CARRIERS.get(t["carrier"], t["carrier"]),
+                                                  "link": SH.track_url(t["carrier"], t["number"])}
+                                                 for t in o.get("tracking") or []]}
+                                   for o in inv.open_part_orders() if o.get("tracking")]})
+
+    def _dims_print_labels(self, a):
+        from ..links import labels as L
+        inv = self.inv
+        if a.get("bins"):
+            labs = [L.bin_label(inv, x) for x in inv.sorted_locations()]
+        else:
+            labs = [L.part_label(inv, self.find_part(x)) for x in a.get("parts") or []]
+        if not labs:
+            raise ValueError("Which parts? (or bins: true)")
+        msg = L.print_labels(labs, copies=int(a.get("copies") or 1))
+        return _j({"ok": True, "labels": len(labs), "result": msg})
 
     def _dims_project_edit(self, a):
         inv = self.inv

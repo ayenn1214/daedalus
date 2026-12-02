@@ -1,0 +1,234 @@
+"""Label printers: set them up (Tools ▸ Shop floor ▸ Label printers…) and print part / bin labels from DIMS."""
+from __future__ import annotations
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QPixmap
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel,
+                               QLineEdit, QListWidget, QMessageBox, QPushButton, QSpinBox, QVBoxLayout)
+
+from ..links import LinkError
+from ..links import labels as L
+
+SAMPLE = {"qr": "dims:part:sample", "title": "M10-0095 VALVE, G1/2 ADAPTER", "line2": "AISI 1018 CRS, zinc plated",
+          "line3": "Bin A-03  ·  Rev B"}
+
+
+class PrinterEditor(QDialog):
+    def __init__(self, pr: dict | None, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Label printer")
+        pr = dict(pr or {"kind": "zebra", "connection": "network", "width_mm": 50.8, "height_mm": 25.4, "dpi": 203})
+        f = QFormLayout(self)
+        self.name = QLineEdit(pr.get("name", ""))
+        self.kind = QComboBox()
+        for k, lab in L.KINDS.items():
+            self.kind.addItem(lab, k)
+        self.kind.setCurrentIndex(max(0, self.kind.findData(pr.get("kind", "zebra"))))
+        self.conn = QComboBox()
+        self.conn.addItem("Network (IP address, port 9100)", "network")
+        self.conn.addItem("Installed Windows printer (by name)", "windows")
+        self.conn.setCurrentIndex(max(0, self.conn.findData(pr.get("connection", "network"))))
+        self.addr = QComboBox()
+        self.addr.setEditable(True)
+        try:
+            from PySide6.QtPrintSupport import QPrinterInfo
+            self.addr.addItems(QPrinterInfo.availablePrinterNames())
+        except Exception:  # noqa: BLE001
+            pass
+        self.addr.setEditText(pr.get("address", ""))
+        self.size = QComboBox()
+        self.size.addItem("Custom", None)
+        for k, v in L.SIZES.items():
+            self.size.addItem(k, v)
+        self.w = QDoubleSpinBox()
+        self.h = QDoubleSpinBox()
+        for s, v in ((self.w, pr.get("width_mm", 50.8)), (self.h, pr.get("height_mm", 25.4))):
+            s.setRange(10, 300)
+            s.setDecimals(1)
+            s.setSuffix(" mm")
+            s.setValue(float(v))
+        self.size.currentIndexChanged.connect(self._size)
+        self.dpi = QComboBox()
+        for d in (203, 300, 600):
+            self.dpi.addItem(f"{d} dpi", d)
+        self.dpi.setCurrentIndex(max(0, self.dpi.findData(int(pr.get("dpi", 203)))))
+        self.default = QCheckBox("Default printer")
+        self.default.setChecked(bool(pr.get("default")))
+        f.addRow("Name", self.name)
+        f.addRow("Type", self.kind)
+        f.addRow("Connection", self.conn)
+        f.addRow("Address / printer", self.addr)
+        f.addRow("Label size", self.size)
+        wh = QHBoxLayout()
+        wh.addWidget(self.w)
+        wh.addWidget(QLabel("×"))
+        wh.addWidget(self.h)
+        f.addRow("", wh)
+        f.addRow("Resolution (Zebra)", self.dpi)
+        f.addRow("", self.default)
+        row = QHBoxLayout()
+        for text, fn in (("Print test label", self.test), ("OK", self.accept), ("Cancel", self.reject)):
+            b = QPushButton(text)
+            b.clicked.connect(fn)
+            row.addWidget(b)
+        f.addRow(row)
+        self.kind.currentIndexChanged.connect(self._kind)
+        self._kind()
+
+    def _size(self):
+        v = self.size.currentData()
+        if v:
+            self.w.setValue(v[0])
+            self.h.setValue(v[1])
+
+    def _kind(self):
+        k = self.kind.currentData()
+        self.conn.setEnabled(k == "zebra")
+        self.addr.setEnabled(k != "pdf")
+        self.dpi.setEnabled(k == "zebra")
+
+    def value(self) -> dict:
+        k = self.kind.currentData()
+        return {"name": self.name.text().strip() or L.KINDS[k], "kind": k,
+                "connection": self.conn.currentData() if k == "zebra" else "windows",
+                "address": self.addr.currentText().strip(), "width_mm": self.w.value(), "height_mm": self.h.value(),
+                "dpi": self.dpi.currentData(), "default": self.default.isChecked()}
+
+    def test(self):
+        try:
+            msg = L.print_labels([SAMPLE], self.value())
+        except (LinkError, OSError) as e:
+            return QMessageBox.warning(self, "Test label", str(e))
+        QMessageBox.information(self, "Test label", msg)
+
+
+class PrintersDialog(QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Label printers")
+        self.resize(560, 360)
+        self.items = L.printers()
+        v = QVBoxLayout(self)
+        v.addWidget(QLabel("Zebra printers take ZPL straight over the network; Brother, DYMO and other label printers "
+                           "print through their Windows driver. Labels carry a QR code DIMS Mobile scans."))
+        self.list = QListWidget()
+        self.list.itemDoubleClicked.connect(lambda _i: self.edit())
+        v.addWidget(self.list, 1)
+        row = QHBoxLayout()
+        for text, fn in (("Add…", self.add), ("Edit…", self.edit), ("Remove", self.remove), ("Close", self.accept)):
+            b = QPushButton(text)
+            b.clicked.connect(fn)
+            row.addWidget(b)
+        v.addLayout(row)
+        self.fill()
+
+    def fill(self):
+        self.list.clear()
+        for p in self.items:
+            self.list.addItem(f"{'★ ' if p.get('default') else ''}{p['name']} — {L.KINDS.get(p['kind'])} "
+                              f"{p.get('address', '')}  {p['width_mm']:g}×{p['height_mm']:g} mm")
+
+    def _save(self, pr, i=None):
+        if pr.get("default"):
+            for x in self.items:
+                x["default"] = False
+        if i is None:
+            self.items.append(pr)
+        else:
+            self.items[i] = pr
+        L.save_printers(self.items)
+        self.fill()
+
+    def add(self):
+        d = PrinterEditor(None, self)
+        if d.exec():
+            self._save(d.value())
+
+    def edit(self):
+        i = self.list.currentRow()
+        if i < 0:
+            return
+        d = PrinterEditor(self.items[i], self)
+        if d.exec():
+            self._save(d.value(), i)
+
+    def remove(self):
+        i = self.list.currentRow()
+        if i >= 0:
+            del self.items[i]
+            L.save_printers(self.items)
+            self.fill()
+
+
+class PrintLabelsDialog(QDialog):
+    def __init__(self, labels: list[dict], parent=None):
+        super().__init__(parent)
+        self.labels = labels
+        self.setWindowTitle(f"Print {len(labels)} label{'s' if len(labels) != 1 else ''}")
+        v = QVBoxLayout(self)
+        self.preview = QLabel()
+        self.preview.setAlignment(Qt.AlignCenter)
+        v.addWidget(self.preview)
+        f = QFormLayout()
+        self.pr = QComboBox()
+        ps = L.printers()
+        for p in ps:
+            self.pr.addItem(p["name"], p)
+        self.pr.addItem("PDF file (Documents/DIMS/labels.pdf)", {"kind": "pdf", "name": "PDF", "width_mm": 50.8,
+                                                                 "height_mm": 25.4})
+        d = L.default_printer()
+        if d in ps:
+            self.pr.setCurrentIndex(ps.index(d))
+        self.copies = QSpinBox()
+        self.copies.setRange(1, 500)
+        f.addRow("Printer", self.pr)
+        f.addRow("Copies of each", self.copies)
+        v.addLayout(f)
+        row = QHBoxLayout()
+        b = QPushButton("Printers…")
+        b.clicked.connect(lambda: (PrintersDialog(self).exec(), self.close()))
+        row.addWidget(b)
+        row.addStretch(1)
+        for text, fn in (("Print", self.go), ("Cancel", self.reject)):
+            x = QPushButton(text)
+            x.clicked.connect(fn)
+            row.addWidget(x)
+        v.addLayout(row)
+        self.pr.currentIndexChanged.connect(self.show_preview)
+        self.show_preview()
+
+    def show_preview(self):
+        p = self.pr.currentData() or {}
+        img = L.image(self.labels[0], float(p.get("width_mm") or 50.8), float(p.get("height_mm") or 25.4), 150)
+        self.preview.setPixmap(QPixmap.fromImage(img).scaledToWidth(min(420, img.width()), Qt.SmoothTransformation))
+
+    def go(self):
+        try:
+            msg = L.print_labels(self.labels, self.pr.currentData(), self.copies.value())
+        except (LinkError, OSError) as e:
+            return QMessageBox.warning(self, "Labels", str(e))
+        if (self.pr.currentData() or {}).get("kind") == "pdf":
+            from PySide6.QtCore import QUrl
+            from PySide6.QtGui import QDesktopServices
+            QDesktopServices.openUrl(QUrl.fromLocalFile(msg))
+        self.accept()
+        self.result_msg = msg
+
+
+def open_printers(window):
+    PrintersDialog(window).exec()
+
+
+def print_parts(parent, inv, part_ids):
+    labs = [L.part_label(inv, inv.part(i)) for i in part_ids if inv.part(i)]
+    if labs:
+        d = PrintLabelsDialog(labs, parent)
+        d.exec()
+
+
+def print_bins(parent, inv, locs=None):
+    locs = locs if locs is not None else list(getattr(inv, "locations", []) or [])
+    labs = [L.bin_label(inv, x) for x in locs]
+    if not labs:
+        return QMessageBox.information(parent, "Bin labels", "No bins (locations) yet.")
+    PrintLabelsDialog(labs, parent).exec()

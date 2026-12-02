@@ -30,15 +30,16 @@ settings are migrated on first launch.
 | | |
 |---|---|
 | 🤖 **AI copilot (Icarus)** | Describe a part and Icarus builds it with the same feature tools you use, as editable history. Runs free on local Ollama (any model), on GPT, LM Studio and other OpenAI-compatible servers, on Claude, or on your own Claude, ChatGPT or Gemini plan. One prompt is one undo step. Reads photos, drawings, PDFs and spreadsheets. |
-| 💬 **Claude Desktop, ChatGPT & more** | Claude Desktop, ChatGPT desktop / Codex, Gemini CLI, LM Studio, Cursor and VS Code get all 168 Daedalus tools and work in your open window — and, with CAD Link open, in SolidWorks, Fusion, Inventor, Solid Edge or Rhino, moving parts and BOMs between them and DIMS. |
+| 💬 **Claude Desktop, ChatGPT & more** | Claude Desktop, ChatGPT desktop / Codex, Gemini CLI, LM Studio, Cursor and VS Code get all 172 Daedalus tools and work in your open window — and, with CAD Link open, in SolidWorks, Fusion, Inventor, Solid Edge or Rhino, moving parts and BOMs between them and DIMS. |
 | 📐 **Full parametric modelling** | Constrained sketches, 3D sketches, 40+ feature types, configurations and equations, surfaces, sheet metal with flat patterns. |
 | 🏗️ **Frames and HSS** | Frames along a 3D sketch; the HSS builder covers AISC, CSA and EN sizes or any custom size; section properties; cut lists with weights. |
 | ⚙️ **Assemblies that move** | Standard, advanced and mechanical mates (gear, rack, screw, cam, slot), subassemblies, and MuJoCo physics with motors, springs and contact. |
 | 🔬 **Simulation built in** | FEA (static, frequency, buckling, thermal, fatigue, harmonic), assembly FEA with bolts, drop tests, CFD through the ports you choose, topology optimisation, design studies. |
 | 📄 **Production drawings** | Sheet formats (ISO 5457, ASME Y14.1 or your own), dimensioning standards (ISO 129, ASME Y14.5, DIN, JIS, BS), seven section types, GD&T, notes, drawing numbers, revision tables. Export to PDF, DXF and DWG. |
-| 🛠️ **Shop-floor ready** | Auto CAM builds the whole program and writes G-code (Fanuc, Haas, Siemens, LinuxCNC, GRBL). Also a backplot, quoting and a machine schedule. |
+| 🛠️ **Shop-floor ready** | Auto CAM builds the whole program and writes G-code (Fanuc, Haas, Siemens, LinuxCNC, GRBL). Also a backplot, quoting and a machine schedule. Programs go straight to the machine (Fanuc FOCAS, LinuxCNC, DNC folder or Ethernet DNC) with status back into production; parts go to your slicer and OctoPrint / Klipper printers; QR labels print on Zebra and Brother printers. |
+| 🧩 **Plugins and scripting** | Python plugins add commands, ribbon buttons, features, importers / exporters, DIMS reports, AI tools and event handlers. A macro recorder turns what you do into Python, and a Python console has the part and the inventory loaded. |
 | 📏 **Units for engineering and construction** | SI, US customary and ft-in fractions. Type any unit into any field (`3' 4-1/2"`, `25 mm`, `4/12`). The Measure panel works in your units. |
-| 🔗 **Works with your CAD** | Links with SolidWorks, Fusion, Rhino, Inventor and Solid Edge. Opens STEP assemblies of 1,600+ parts in seconds. |
+| 🔗 **Works with your CAD** | Links with SolidWorks, Fusion, Rhino, Inventor, Solid Edge, Onshape and KeyCreator; hands jobs to Mastercam; checks in to SolidWorks PDM or Autodesk Vault. Opens STEP assemblies of 1,600+ parts in seconds. |
 | 📦 **BOM and inventory** | Standard parts library with duplicate detection; DIMS (Daedalus Inventory Management System): projects, orders, production, reorder, purchase orders as PDF, team chat; Send BOM turns a design into a project with stock and shortfalls. |
 | 📑 **PDF tools** | Open, combine, split, reorder and mark up PDFs; read drawing PDFs (title block, BOM, revisions) straight into DIMS. |
 | 📘 **Design data** | 27 machine-design calculators (shafts, gears, keys, brakes, fatigue…) and search across your own handbooks. |
@@ -72,6 +73,7 @@ settings are migrated on first launch.
 
 ## Contents
 [Highlights](#highlights) · [Install](#install) · [Features](#features) · [Icarus copilot](#icarus-copilot) · [Claude Desktop](#claude-desktop) · [CAD Link](#cad-link) ·
+[Plugins and scripting](#plugins-and-scripting) · [Shop floor](#shop-floor) ·
 [Keys & mouse](#keys--mouse) · [Tips](#tips) · [Architecture](#architecture) · [Development](#development) ·
 [Version history](#version-history) · [Roadmap](#roadmap) · [License](#license)
 
@@ -403,8 +405,15 @@ General ▸ *Your name* signs check-ins and approvals.
   or add the STEP to the standard parts library. **Refresh prices** updates every part that buys from McMaster-Carr
   (the reorder quantity picks the price tier) and flags discontinued ones. Uses McMaster-Carr's Product Information
   API, which needs an approved account (client certificate + sign-in, Settings ▸ Suppliers; ask
-  eCommerce@mcmaster.com); without it — and for Misumi, Fastenal, Grainger, Digi-Key, Mouser and Uline — Look up
-  opens the vendor's page. Icarus: `dims_catalog`.
+  eCommerce@mcmaster.com); without it Look up opens the vendor's page. Icarus: `dims_catalog`.
+- **Digi-Key and Mouser** look up through their own APIs (Settings ▸ Suppliers: a Digi-Key client ID and secret, a
+  Mouser Search API key) with the same Add to DIMS, Update a part and Refresh prices.
+- **Misumi, Fastenal, Grainger** (no public API): **Import price file…** reads the CSV / Excel price list your rep
+  sends, and every part that buys from that vendor gets its price tiers.
+- **Shipment tracking:** tracking numbers on part orders (DIMS ▸ Reorder ▸ Parts On Order ▸ Tracking, or for a whole PO).
+  The carrier is recognised from the number: UPS, FedEx, Canada Post, Purolator or DHL. Each number links to the
+  carrier's page, and the status and expected delivery come from the UPS, FedEx and Canada Post APIs
+  (Settings ▸ Shipping). They show when you receive. Icarus: `dims_tracking`.
 
 ---
 
@@ -575,8 +584,72 @@ Daedalus can act as an add-on to your main CAD program. Start it with **CAD Link
 - With SolidWorks on another PC, run `python -m daedalus.io.swbridge <file>` there, then import here.
 - With no SolidWorks at all, save as STEP AP214 in SolidWorks and import that.
 
+- **Onshape** (Tools ▸ Other CAD and CAM ▸ Onshape): search your documents, open a Part Studio or Assembly in
+  Daedalus (translated to STEP by Onshape), send the open part into a document or a new one. API keys go in
+  Settings ▸ Onshape.
+- **KeyCreator:** an exchange folder. *Send* writes STEP and opens it in KeyCreator. What KeyCreator exports into
+  *from KeyCreator* opens in Daedalus, either on demand or automatically with *Watch*.
+- **Mastercam:** *Hand off* writes a folder Mastercam reads:
+  - the part as machined
+  - the stock block
+  - `tools.csv`
+  - `setup.json`, with the work offset and operations
+  - a printable setup sheet
+
+  *Load a Mastercam program* shows a posted NC file on the model.
+- **PDM:** SolidWorks PDM (your Windows sign-in) or Autodesk Vault, at Tools ▸ PDM vault:
+  - status, check out, check in, undo check out and get latest
+  - with *Check in to the vault too*, every Daedalus check-in and release package goes to the vault
+
 > The COM and add-in bridges were written against the documented APIs and tested against mocks. The first session
 > on a real install is the real test, and each failure names the API call involved.
+
+---
+
+## Plugins and scripting
+
+- **Plugins** are Python files or folders in `Documents/Daedalus/plugins`, or pip packages with a `daedalus.plugins`
+  entry point. They can add:
+  - menu commands and ribbon buttons
+  - features (with an Icarus tool each)
+  - file importers and exporters
+  - DIMS reports
+  - Icarus / Claude Desktop tools
+  - handlers for events: save, export, check-in, release, stock change, order placed / received, PO created and G-code sent
+- **Tools ▸ Plugins…** turns plugins on and off; installs them from a file, a zip or pip; updates and removes them; and shows the log.
+- **Crash guard:** a plugin that fails at start-up is turned off, with its error kept.
+- **Start a plugin** with `python -m daedalus --new-plugin "Name"`, which writes a working example. See
+  [docs/PLUGINS.md](docs/PLUGINS.md).
+- **Macros** (Tools ▸ Macros): *Record* writes what you do to the part as Python (`doc.add("extrude", {...})`). This
+  covers the ribbon, dialogs and Icarus alike. Replay is one undo step, and a macro can be bound to a key.
+- **Python console** (Ctrl+Alt+P) has these names loaded:
+  - `doc`: the part
+  - `dims`: the inventory
+  - `ui`: the window
+  - `run(tool, args)`: any Icarus tool
+
+  Each command that changes the part is one undo step.
+
+## Shop floor
+
+- **Machines** (Tools ▸ Shop floor ▸ Machines) take the part's CAM program or any G-code file. Daedalus normalises the program (O-number, `%`, M30). Connections:
+  - Fanuc FOCAS over Ethernet, with Fanuc's Fwlib64.dll: the program goes into memory, and mode / running / alarm status comes back
+  - LinuxCNC (linuxcncrsh): the program is loaded
+  - a DNC / network folder
+  - Ethernet DNC through a serial adapter
+
+  Pick a production order and the send is logged on it; Not Started becomes In Fab, and each finished cycle is counted.
+  Daedalus never presses Cycle Start.
+- **3D printing:**
+  - open the part (3MF) in PrusaSlicer, OrcaSlicer, Bambu Studio or Cura
+  - slice with PrusaSlicer's command line and your exported profile
+  - upload to OctoPrint or Moonraker / Klipper (optionally starting the print) and watch the job
+- **Labels:** QR part and bin labels (`dims:part:<id>`, which DIMS Mobile scans) print in these ways:
+  - on Zebra printers as ZPL (network or installed printer)
+  - on Brother, DYMO or any label printer through its driver
+  - as a PDF
+
+  Right-click parts ▸ Print labels, or DIMS ▸ Locations ▸ Bin labels. Icarus: `dims_print_labels`.
 
 ---
 

@@ -23,9 +23,12 @@ class CatalogDialog(QDialog):
         v = QVBoxLayout(self)
         row = QHBoxLayout()
         self.vendor = QComboBox()
+        from ..inventory import suppliers as SUP
         for name in CAT.SEARCH:
-            self.vendor.addItem(name + ("" if name != "McMaster-Carr" else
-                                        ("  · API" if (provider or CAT.configured()) else "  · website")), name)
+            api = name in SUP.API_VENDORS
+            on = (provider is not None and name == getattr(provider, "name", "")) or SUP.configured(name)
+            self.vendor.addItem(name + ("  · API" if on else "  · website" + (", API not set up" if api else "")),
+                                name)
         row.addWidget(self.vendor)
         self.pn = QLineEdit()
         self.pn.setPlaceholderText("vendor part number, e.g. 91290A396")
@@ -54,6 +57,7 @@ class CatalogDialog(QDialog):
         self.b_upd = self._b(r2, "Update a part…", self.update_part)
         self.b_lib = self._b(r2, "3-D model → standard parts", self.to_library)
         self._b(r2, "Open on website", self.open_web)
+        self._b(r2, "Import price file…", self.import_prices)
         r2.addStretch(1)
         v.addLayout(r2)
         bb = QDialogButtonBox(QDialogButtonBox.Close)
@@ -61,7 +65,9 @@ class CatalogDialog(QDialog):
         v.addWidget(bb)
         self._enable(False)
         if not (provider or CAT.configured()):
-            self.note.setText("McMaster-Carr's API needs an approved account (client certificate + sign-in, Settings ▸ "
+            self.note.setText("Digi-Key and Mouser look up through their APIs once their keys are in Settings ▸ "
+                              "Suppliers; Misumi, Fastenal and Grainger: Import price file… with the price list your "
+                              "rep sends. McMaster-Carr's API needs an approved account (client certificate + sign-in, Settings ▸ "
                               "Suppliers). Without it, Look up opens the vendor's page.")
 
     def _b(self, row, text, fn, primary=False):
@@ -77,11 +83,40 @@ class CatalogDialog(QDialog):
             b.setEnabled(on)
 
     def _prov(self):
-        if self.vendor.currentData() == "McMaster-Carr" and (self.provider or CAT.configured()):
-            if self.provider is None:
-                self.provider = CAT.McMaster()
+        name = self.vendor.currentData()
+        if self.provider is not None and getattr(self.provider, "name", "") == name:
             return self.provider
-        return None
+        from ..inventory import suppliers as SUP
+        try:
+            p = SUP.provider(name)
+        except CAT.CatalogError as e:
+            self.note.setText(str(e))
+            return None
+        if p is not None:
+            self.provider = p
+        return p
+
+    def import_prices(self):
+        from PySide6.QtWidgets import QFileDialog
+
+        from ..inventory import suppliers as SUP
+        vendor = self.vendor.currentData()
+        name, ok = QInputDialog.getText(self, "Import price file", "Vendor (as it's named on your parts' "
+                                        "suppliers):", text=vendor)
+        if not ok or not name.strip():
+            return
+        fn, _ = QFileDialog.getOpenFileName(self, f"{name} price file", "", "Price lists (*.csv *.xlsx *.xlsm *.txt)")
+        if not fn:
+            return
+        try:
+            r = SUP.import_price_file(self.inv, name.strip(), fn)
+        except (CAT.CatalogError, OSError, ValueError) as e:
+            return QMessageBox.warning(self, "Import price file", str(e))
+        if r["updated"]:
+            self.page.commit(f"{len(r['updated'])} {name.strip()} price(s) from the price file")
+        QMessageBox.information(self, "Import price file", f"{r['rows']} price row(s) read; {len(r['updated'])} "
+                                f"part(s) updated; {r['unmatched']} part number(s) not on any DIMS part with "
+                                f"{name.strip()} as a supplier.")
 
     def lookup(self):
         pn = self.pn.text().strip()
@@ -154,10 +189,29 @@ class CatalogDialog(QDialog):
 
 
 def refresh_prices_ui(page, provider=None):
-    if not (provider or CAT.configured()):
-        return QMessageBox.information(page, "Catalog", "Set up McMaster-Carr's API first (Settings ▸ Suppliers).")
-    prov = provider or CAT.McMaster()
-    dlg = QProgressDialog("Refreshing McMaster-Carr prices…", "Stop", 0, 0, page)
+    from ..inventory import suppliers as SUP
+    provs = [provider] if provider else [p for v in SUP.API_VENDORS if (p := _safe_provider(SUP, v))]
+    if not provs:
+        return QMessageBox.information(page, "Catalog", "Set up a supplier API first (Settings ▸ Suppliers: "
+                                       "McMaster-Carr, Digi-Key or Mouser).")
+    total = {"updated": 0, "discontinued": [], "failed": {}}
+    for prov in provs:
+        r = _refresh_one(page, prov)
+        total["updated"] += r["updated"]
+        total["discontinued"] += r["discontinued"]
+        total["failed"].update(r["failed"])
+    return total
+
+
+def _safe_provider(SUP, v):
+    try:
+        return SUP.provider(v)
+    except CAT.CatalogError:
+        return None
+
+
+def _refresh_one(page, prov):
+    dlg = QProgressDialog(f"Refreshing {prov.name} prices…", "Stop", 0, 0, page)
     dlg.setMinimumDuration(300)
 
     def prog(i, n, name):

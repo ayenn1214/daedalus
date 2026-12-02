@@ -1265,6 +1265,8 @@ class InventoryPage(QWidget):
         sub.addAction("+ New project…", lambda: self.assign_parts(ids, None))
         m.addSeparator()
         m.addAction("Open profile", lambda: self.edit_part(ids[0])).setEnabled(n == 1)
+        m.addAction(f"Print label{'s' if n > 1 else ''}…", lambda: __import__(
+            "daedalus.ui.labels_ui", fromlist=["x"]).print_parts(self, self.inv, ids))
         m.exec(tree.viewport().mapToGlobal(pos))
 
     def assign_parts(self, ids, project_id, qty=None):
@@ -1899,6 +1901,8 @@ class InventoryPage(QWidget):
                              "Edit form."), 1)
         row.addWidget(_btn("Print binning list…", self.print_binning, "Every bin with its parts and stock — "
                                                                        "print, PDF or Excel, with a column to count"))
+        row.addWidget(_btn("Bin labels…", lambda: __import__("daedalus.ui.labels_ui", fromlist=["x"]).print_bins(
+            self, self.inv, locs), "QR labels for every bin — Zebra, Brother or any label printer"))
         row.addWidget(_btn("+ Add Location", lambda: self.edit_location(None), primary=True))
         v.addLayout(row)
         if locs:
@@ -2403,12 +2407,16 @@ class InventoryPage(QWidget):
         oo = inv.open_part_orders()
         if oo:
             v.addWidget(_section("Parts On Order"))
+            from ..inventory import shipping as SH
             rows = [[(inv.part(o.get("partId")) or {}).get("name", "(deleted part)"), _num_item(o.get("qty")),
                      o.get("vendorName") or "—", M.fmt_date(o.get("orderDate")), M.fmt_date(o.get("expectedDate")),
-                     _actions(_small("Mark Received", lambda _=False, i=o["id"]: self.receive_order(i)),
+                     SH.summary(o).replace("\n", "; ") or "—",
+                     _actions(_small("Tracking", lambda _=False, oo=o: __import__(
+                                  "daedalus.ui.shipping_ui", fromlist=["x"]).open_tracking(self, oo)),
+                              _small("Mark Received", lambda _=False, i=o["id"]: self.receive_order(i)),
                               _small("Cancel", lambda _=False, oo=o: self.cancel_order(oo), danger=True))]
                     for o in oo]
-            v.addWidget(self.table(["Part", "Qty", "Vendor", "Order Date", "Expected", ""], rows))
+            v.addWidget(self.table(["Part", "Qty", "Vendor", "Order Date", "Expected", "Tracking", ""], rows))
         v.addStretch(1)
         return w
 

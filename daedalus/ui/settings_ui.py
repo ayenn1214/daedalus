@@ -18,7 +18,9 @@ from PySide6.QtWidgets import (
 from . import theme
 
 SECRET = {"api_key", "update/token", "teams/webhook", "m365/refresh", "mcmaster/password", "mcmaster/cert_password",
-          "qbo/client_secret", "qbo/refresh", "xero/refresh"}                      # never exported to a file
+          "qbo/client_secret", "qbo/refresh", "xero/refresh", "onshape/secret_key", "digikey/client_secret",
+          "mouser/key", "ups/client_secret", "fedex/secret", "canadapost/password", "adskvault/password",
+          "printing/printers", "machines/list"}                      # never exported to a file
 NOT_EXPORTED = SECRET | {"ui/geometry", "ui/dock_state", "dims/chat_geometry", "update/last_check",
                          "update/available", "migrated/from_strata", "home/tip"}
 
@@ -300,7 +302,65 @@ def sections() -> list[dict]:
                   Opt("mcmaster/cert_password", "Certificate password", "password", ""),
                   Opt("mcmaster/user", "McMaster-Carr sign-in (email)", "text", ""),
                   Opt("mcmaster/password", "McMaster-Carr password", "password", "",
-                      help="Kept on this PC only, never exported.")]},
+                      help="Kept on this PC only, never exported."),
+                  Opt("digikey/client_id", "Digi-Key client ID", "text", "",
+                      help="developer.digikey.com ▸ Organizations ▸ your production app (Product Information v4)."),
+                  Opt("digikey/client_secret", "Digi-Key client secret", "password", ""),
+                  Opt("digikey/site", "Digi-Key site", "choice", "CA", [("CA", "Canada"), ("US", "United States"),
+                                                                       ("UK", "United Kingdom"), ("DE", "Germany")]),
+                  Opt("digikey/currency", "Digi-Key currency", "choice", "CAD", [("CAD", "CAD"), ("USD", "USD"),
+                                                                              ("GBP", "GBP"), ("EUR", "EUR")]),
+                  Opt("mouser/key", "Mouser Search API key", "password", "",
+                      help="mouser.ca ▸ My Mouser ▸ APIs ▸ Search API. Misumi, Fastenal and Grainger have no public "
+                           "API: Catalog lookup ▸ Import price file… with the list your rep sends.")]},
+        {"key": "shipping", "title": "Shipping", "blurb": "Tracking numbers on part orders: carrier pages always; "
+                                                         "status and expected delivery with the carrier's API keys.",
+         "opts": [Opt("ups/client_id", "UPS client ID", "text", "",
+                      help="developer.ups.com ▸ Apps ▸ add an app with the Tracking API."),
+                  Opt("ups/client_secret", "UPS client secret", "password", ""),
+                  Opt("fedex/key", "FedEx API key", "text", "",
+                      help="developer.fedex.com ▸ My Projects ▸ a project with the Track API (production keys)."),
+                  Opt("fedex/secret", "FedEx secret key", "password", ""),
+                  Opt("canadapost/user", "Canada Post API username", "text", "",
+                      help="canadapost.ca/developers ▸ join the Developer Program ▸ production API keys."),
+                  Opt("canadapost/password", "Canada Post API password", "password", "")]},
+        {"key": "onshape", "title": "Onshape", "blurb": "Pull Part Studios / Assemblies into Daedalus and send parts "
+                                                       "to Onshape (Tools ▸ Other CAD and CAM ▸ Onshape).",
+         "opts": [Opt("onshape/access_key", "Access key", "text", "",
+                      help="dev-portal.onshape.com ▸ API keys ▸ Create new API key (read + write)."),
+                  Opt("onshape/secret_key", "Secret key", "password", ""),
+                  Opt("onshape/base", "Onshape address", "text", "https://cad.onshape.com",
+                      help="Enterprise: https://<company>.onshape.com")]},
+        {"key": "keycreator", "title": "KeyCreator", "blurb": "KeyCreator link through an exchange folder (STEP / "
+                                                             "IGES both ways).",
+         "opts": [Opt("keycreator/exe", "KeyCreator program", "file", "",
+                      help="Found under Program Files\\Kubotek when left empty."),
+                  Opt("keycreator/folder", "Exchange folder", "folder", "",
+                      help="Default: Documents\\Daedalus\\KeyCreator exchange (to KeyCreator / from KeyCreator).")]},
+        {"key": "pdm", "title": "PDM", "blurb": "SolidWorks PDM or Autodesk Vault: check parts and release packages in "
+                                               "to the company vault.",
+         "opts": [Opt("pdm/kind", "Vault", "choice", "", [("", "None"), ("swpdm", "SolidWorks PDM"),
+                                                          ("vault", "Autodesk Vault")]),
+                  Opt("pdm/auto", "Check in to the vault too (on every Daedalus check-in and release)", "bool", False),
+                  Opt("pdm/vault", "SolidWorks PDM vault name", "text", "",
+                      help="As in the vault view's folder name (C:\\<vault>). Signs in with your Windows login."),
+                  Opt("adskvault/server", "Autodesk Vault server", "text", ""),
+                  Opt("adskvault/vault", "Autodesk Vault name", "text", "Vault"),
+                  Opt("adskvault/workdir", "Vault working folder", "folder", "",
+                      help="The local folder that maps to the Vault root below."),
+                  Opt("adskvault/root", "Vault folder for it", "text", "$"),
+                  Opt("adskvault/user", "Vault account (empty = Windows sign-in)", "text", ""),
+                  Opt("adskvault/password", "Vault password", "password", ""),
+                  Opt("adskvault/sdk", "Vault client SDK folder", "folder", "",
+                      help="Where Autodesk.DataManagement.Client.Framework.Vault.dll is (the Vault client's "
+                           "folder). Needs pythonnet.")]},
+        {"key": "printing", "title": "3D printing", "blurb": "Slicers and printers (Tools ▸ Shop floor ▸ 3D "
+                                                           "printing).",
+         "opts": [Opt("printing/prusaslicer", "PrusaSlicer", "file", ""),
+                  Opt("printing/orcaslicer", "OrcaSlicer", "file", ""),
+                  Opt("printing/bambustudio", "Bambu Studio", "file", ""),
+                  Opt("printing/cura", "UltiMaker Cura", "file", "",
+                      help="Leave empty to use the usual install folders.")]},
         {"key": "accounting", "title": "Accounting", "blurb": "QuickBooks Online or Xero: purchase orders from DIMS, "
                                                               "vendors and item costs back. Off unless turned on.",
          "opts": [Opt("accounting/enabled", "Accounting link", "bool", False),

@@ -62,7 +62,7 @@ class _Input(QPlainTextEdit):
 class Console(QWidget):
     def __init__(self, window, parent=None):
         super().__init__(parent)
-        self.window = window
+        self.win = window
         self.hist: list[str] = []
         self.hpos = 0
         self.out = QPlainTextEdit()
@@ -90,19 +90,19 @@ class Console(QWidget):
 
     # -- what's loaded
     def _inv(self):
-        pg = getattr(self.window, "inventory_page", None)
+        pg = getattr(self.win, "inventory_page", None)
         st = getattr(pg, "store", None) if pg is not None else None
         return st, getattr(st, "inv", None)
 
     def _executor(self):
-        return executor_for(self.window)
+        return executor_for(self.win)
 
     def namespace(self) -> dict:
         import daedalus
 
-        from .. import macros, plugins
+        from .. import macros
         st, inv = self._inv()
-        ns = macros.namespace(getattr(self.window, "doc", None), inv, self.window, self._executor())
+        ns = macros.namespace(getattr(self.win, "doc", None), inv, self.win, self._executor())
         ns.update({"store": st, "daedalus": daedalus, "macros": macros, "json": json, "__name__": "__console__"})
         return ns
 

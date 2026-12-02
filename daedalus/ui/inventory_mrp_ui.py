@@ -990,8 +990,11 @@ def receive_dialog(page, o) -> bool:
     """Confirm the quantity actually received; stock goes up by it and it is locked."""
     inv = page.inv
     item = R.order_item(inv, o)
+    from ..inventory import shipping as SH
+    track = SH.summary(o)
     q, ok = QInputDialog.getDouble(page, "Receive", f"{item}\nOrdered {M.num(o.get('qty')):g}"
                                    + (f" · PO {o['poNumber']}" if o.get("poNumber") else "")
+                                   + (f"\nShipping: {track}" if track else "")
                                    + "\n\nQuantity received:", M.num(o.get("qty")), 0, 1e9, 2)
     if not ok:
         return False
