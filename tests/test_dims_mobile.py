@@ -224,6 +224,30 @@ def test_admin_end_to_end(env, browser):
     page.wait_for_selector("text=Received 6")
     o1 = sql(dsn, "select data from dims_records where id='o1'")[0][0]
     assert o1["status"] == "Received" and o1["receivedQty"] == 6 and stock(dsn, "cup") == 6
+    # put it away: To bin → pick the bin → Binned (order Binned, the part gets the bin)
+    page.click("button[data-seg='buy:bin']")
+    page.select_option("#bb-o1", "L1")
+    shot(page, "9-tobin")
+    page.click("button[data-binned='o1']")
+    page.wait_for_selector("text=Binned in A-1-2")
+    o1 = sql(dsn, "select data from dims_records where id='o1'")[0][0]
+    assert o1["status"] == "Binned" and o1["binnedDate"] and o1["events"][-1]["what"].startswith("binned")
+    assert sql(dsn, "select data->>'locationId' from dims_records where id='cup'")[0][0] == "L1"
+    # a bin label scanned → the bin; count what's in it
+    page.evaluate("window.__dims.onCode('dims:bin:L1')")
+    page.wait_for_selector("button[data-bincount='bolt']")
+    assert "VACUUM CUP" in page.inner_text("main") and "1/2-13 HHCS" in page.inner_text("main")
+    shot(page, "10-bin")
+    before = stock(dsn, "bolt")
+    page.fill("#bc-bolt", str(int(before) + 2))
+    page.click("button[data-bincount='bolt']")
+    page.wait_for_selector("text=Counted")
+    assert stock(dsn, "bolt") == before + 2
+    page.click("#hback")
+    page.wait_for_selector("text=Print binning list")
+    assert "A-1-2" in page.inner_text("main")
+    page.click("button[data-act='binprint']")
+    assert "binning list" in page.evaluate("window.__printHTML") and "VACUUM CUP" in page.evaluate("window.__printHTML")
     # chat: team room, then a DM
     page.click("nav button[data-tab='chat']")
     page.fill("#msg", "hello team")

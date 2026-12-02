@@ -123,7 +123,7 @@ h2 { font-size: 12.5px; text-transform: uppercase; letter-spacing: .06em; color:
 .kpi b { display: block; font-size: 24px; line-height: 1.15; font-variant-numeric: tabular-nums; }
 .kpi span { font-size: 12.5px; color: var(--muted); }
 .kpi.bad b { color: var(--bad); } .kpi.warn b { color: var(--warn); }
-.quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.quick { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
 .quick button { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 4px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12.5px; font-weight: 600; }
 .quick svg { width: 24px; height: 24px; color: var(--accent); }
 .tree details { border-top: 1px solid var(--line); }
@@ -584,7 +584,7 @@ async function newGroup(name, members) {
 // ---------------------------------------------------------------------------------------------- UI state
 // tab: home · parts · build · buy · chat; stack: detail views on top of the tab ({v: 'part', id} …)
 let tab = LS.get('tab', 'home'), stack = [], search = '', pfilter = 'all', share = [], showMfg = LS.get('mfg', false), toastT;
-let buildSeg = 'prod', buySeg = 'reorder', actSeg = 'moves', showClosed = false, po = null, audit = null;
+let buildSeg = 'prod', buySeg = 'reorder', actSeg = 'moves', showClosed = false, po = null, audit = null, binSearch = '';
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 2800); }
 function setBanner(msg, err) { const b = document.getElementById('banner'); b.hidden = !msg; b.textContent = msg; b.classList.toggle('err', !!err); }
@@ -598,7 +598,8 @@ const ICON = {
   scan: I('<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10"/>'),
   kit: I('<rect x="3.5" y="7" width="17" height="12.5" rx="2"/><path d="M8 7V5h8v2M3.5 12h17"/>'),
   recv: I('<path d="M3 7.5l9-4 9 4v9l-9 4-9-4z"/><path d="M3 7.5l9 4 9-4M12 11.5v9"/>'),
-  log: I('<path d="M5 4h14v16H5zM9 9h6M9 13h6M9 17h4"/>')
+  log: I('<path d="M5 4h14v16H5zM9 9h6M9 13h6M9 17h4"/>'),
+  bins: I('<rect x="3.5" y="4" width="17" height="16" rx="1.5"/><path d="M3.5 10h17M3.5 15h17M12 4v16"/>')
 };
 function drawTabs() {
   const items = [['home', 'Home', 0], ['parts', 'Parts', 0], ['build', 'Build', 0], ['buy', 'Buy', D ? [...D.orders.values()].filter(o => o.status === 'Ordered').length : 0], ['chat', 'Chat', unreadAll()]];
@@ -644,7 +645,8 @@ function vHome() {
     <button class="kpi ${late ? 'bad' : ''}" data-act="goBuy:orders"><b>${ord.length}</b><span>on order${late ? ` · ${late} late` : ''}</span></button>
     <button class="kpi ${unreadAll() ? 'warn' : ''}" data-tab="chat"><b>${unreadAll()}</b><span>unread messages</span></button></div>
   <div class="quick"><button data-act="scan">${ICON.scan}Scan</button><button data-tab="parts">${ICON.parts}Find part</button>
-    <button data-act="goBuild:prod">${ICON.kit}Kits</button><button data-act="goBuy:orders">${ICON.recv}Receive</button></div>
+    <button data-act="goBuild:prod">${ICON.kit}Kits</button><button data-act="goBuy:orders">${ICON.recv}Receive</button>
+    <button data-go="bins">${ICON.bins}Bins${toBin().length ? ` <span class="chip warn" style="font-size:11px;padding:0 6px">${toBin().length}</span>` : ''}</button></div>
   ${due.length ? `<h2>Due next</h2><div class="list">${due.map(prodItem).join('')}</div>` : ''}
   ${Object.keys(ub).filter(r => r !== 'general').length ? `<h2>Messages</h2><div class="list">${Object.keys(ub).filter(r => r !== 'general').map(r =>
     `<button class="item" data-room="${esc(r)}"><div class="grow name">${esc(roomTitle(r))}</div><span class="chip bad">${ub[r]}</span></button>`).join('')}</div>` : ''}
@@ -855,8 +857,9 @@ function vKit(k) {
 
 // ---- Buy: reorder · on order (receive) · purchase orders
 function vBuy() {
-  const seg = `<div class="seg"><button data-seg="buy:reorder" aria-pressed="${buySeg === 'reorder'}">Reorder</button><button data-seg="buy:orders" aria-pressed="${buySeg === 'orders'}">On order</button><button data-seg="buy:po" aria-pressed="${buySeg === 'po'}">PO</button></div>`;
+  const seg = `<div class="seg"><button data-seg="buy:reorder" aria-pressed="${buySeg === 'reorder'}">Reorder</button><button data-seg="buy:orders" aria-pressed="${buySeg === 'orders'}">On order</button><button data-seg="buy:bin" aria-pressed="${buySeg === 'bin'}">To bin${toBin().length ? ' ' + toBin().length : ''}</button><button data-seg="buy:po" aria-pressed="${buySeg === 'po'}">PO</button></div>`;
   if (buySeg === 'orders') return `<h1>Buy</h1>${seg}${vReceive()}`;
+  if (buySeg === 'bin') return `<h1>Buy</h1>${seg}${vToBin()}`;
   if (buySeg === 'po') return `<h1>Buy</h1>${seg}${vPO()}`;
   const rows = reorderRows(), by = {};
   rows.forEach(r => (by[r.vendor || 'No vendor set'] = by[r.vendor || 'No vendor set'] || []).push(r));
@@ -879,6 +882,81 @@ function vReceive() {
       ${canEdit() ? `<div class="acts"><div class="qty"><input id="rq-${esc(o.id)}" type="number" inputmode="decimal" min="0" value="${num(o.qty)}" aria-label="Arrived"></div>
         <button class="btn small primary" data-recv="${esc(o.id)}">Receive</button></div>` : ''}</div>`; }).join('')}</div>`).join('')
     || '<div class="empty">Nothing on order right now.</div>'}`;
+}
+// ---- Binning: bins and what's in them, counting a bin, putting received orders away (status Binned, as in Daedalus)
+const binKey = id => String(id || '').split('::')[0];
+const inBin = (p, id) => binKey(p.locationId) === id;
+const cmpN = (a, b) => String(a == null ? '' : a).localeCompare(String(b == null ? '' : b), undefined, {numeric: true});
+function sortedLocs() { return [...D.locations.values()].sort((a, b) => cmpN(a.rack, b.rack) || num(a.shelf) - num(b.shelf) || cmpN(a.binPosition, b.binPosition) || locLabel(a.id).localeCompare(locLabel(b.id))); }
+function binParts(id) {
+  return [...D.parts.values()].filter(p => !p.discontinued && (id ? inBin(p, id) : !D.locations.get(binKey(p.locationId))))
+    .sort((a, b) => cmpN(String(a.locationId || ''), String(b.locationId || '')) || (a.partNumber || '~' + a.name).localeCompare(b.partNumber || '~' + b.name));
+}
+const toBin = () => D ? [...D.orders.values()].filter(o => o.status === 'Received') : [];
+function vBins() {
+  const w = binSearch.trim().toLowerCase(), locs = sortedLocs().filter(l => !w || (locLabel(l.id) + ' ' + binParts(l.id).map(label).join(' ')).toLowerCase().includes(w));
+  const none = binParts(null).length;
+  return `<h1>Bins</h1><div class="search"><input id="bq" type="search" placeholder="Bin, rack or part in it…" value="${esc(binSearch)}" autocomplete="off" aria-label="Search bins">
+    <button class="btn" data-act="scan" aria-label="Scan">${ICON.scan.replace('<svg', '<svg style="width:20px;height:20px;vertical-align:-4px"')}</button></div>
+  <div class="row wrap" style="gap:8px;margin:6px 0">${toBin().length ? `<button class="btn small primary" data-act="goBuy:bin">Put away ${toBin().length} received</button>` : ''}
+    <button class="btn small" data-act="binprint">Print binning list</button></div>
+  <div class="list">${locs.map(l => { const ps = binParts(l.id), low = ps.filter(isLow).length;
+    return `<button class="item" data-go="bin:${esc(l.id)}"><div class="grow"><div class="row wrap" style="gap:6px"><span class="bin">${esc(locLabel(l.id))}</span>${low ? `<span class="chip warn">${low} low</span>` : ''}</div>
+      <div class="hint">${ps.length ? ps.slice(0, 3).map(p => esc(p.partNumber || p.name)).join(', ') + (ps.length > 3 ? ` +${ps.length - 3}` : '') : 'Empty'}</div></div>
+      <div class="stock"><b>${ps.length}</b><span>part${ps.length === 1 ? '' : 's'}</span></div></button>`; }).join('') || '<div class="empty">No bins match.</div>'}
+    ${none && !w ? `<button class="item" data-go="bin:"><div class="grow"><span class="bin none">No bin</span><div class="hint">Parts without a bin</div></div><div class="stock"><b>${none}</b><span>parts</span></div></button>` : ''}</div>`;
+}
+function vBin(id) {
+  const l = id ? D.locations.get(id) : null;
+  if (id && !l) return '<div class="empty">That bin is gone.</div>';
+  const ps = binParts(id || null);
+  return `<div class="card"><div class="row"><div class="grow"><h1 style="margin:0">${l ? esc(locLabel(id)) : 'No bin'}</h1>
+      <div class="hint">${ps.length} part${ps.length === 1 ? '' : 's'}${l && l.binSize ? ' · ' + esc(l.binSize) + ' bin' : ''}</div></div>
+      ${l ? `<button class="btn small" data-act="binlabel:${esc(id)}">Bin label</button>` : ''}</div>
+    ${canMove() ? '<div class="hint" style="margin-top:6px">Count: enter what is in the bin and tap Count — stock is set to it (logged).</div>' : ''}</div>
+  <div class="card">${ps.map(p => `<div class="line"><div class="grow"><button class="link q-${quality(p)}" data-go="part:${esc(p.id)}">${esc(p.name)}</button>
+      <div class="hint">${p.partNumber ? esc(p.partNumber) + ' · ' : ''}${!l && p.locationId ? 'bin missing · ' : ''}${fmt(num(p.currentStock))} ${esc(p.unit || 'ea')} on hand${num(p.reorderPoint) ? ' · reorder at ' + fmt(num(p.reorderPoint)) : ''} ${stockChip(p)}</div></div>
+      <div></div>${canMove() ? `<div class="acts"><div class="qty"><input id="bc-${esc(p.id)}" type="number" inputmode="decimal" min="0" placeholder="${fmt(num(p.currentStock))}" aria-label="Counted"></div>
+      <button class="btn small" data-bincount="${esc(p.id)}">Count</button></div>` : ''}</div>`).join('') || '<div class="empty">Nothing in this bin.</div>'}</div>
+  ${l && canEdit() ? `<button class="btn" data-act="binput:${esc(id)}">Put a part in this bin…</button>` : ''}`;
+}
+function vToBin() {
+  const rec = toBin(), by = {}, locs = sortedLocs();
+  rec.forEach(o => { const k = (o.vendorName || 'No vendor') + (o.poNumber ? ' · PO ' + o.poNumber : ''); (by[k] = by[k] || []).push(o); });
+  return `<div class="hint">${canEdit() ? 'Received and waiting to be put away. Pick the bin it went into and tap Binned — a new bin is saved on the part.' :
+      'Received and waiting to be put away. Marking them binned needs an editor account.'}</div>
+  ${Object.keys(by).sort().map(k => `<h2>${esc(k)}</h2><div class="card">${by[k].map(o => { const p = part(o.partId), cur = p ? binKey(p.locationId) : '';
+    return `<div class="line"><div class="grow"><div class="row wrap" style="gap:6px">${p ? binTag(p) : ''}<span style="font-weight:600">${esc(p ? p.name : o.item || 'Item')}</span></div>
+      <div class="hint">${p && p.partNumber ? esc(p.partNumber) + ' · ' : ''}${fmt(num(o.receivedQty != null ? o.receivedQty : o.qty))} received${o.receivedDate ? ' ' + esc(o.receivedDate) : ''}</div></div><div></div>
+      ${canEdit() ? `<div class="acts"><select id="bb-${esc(o.id)}" aria-label="Bin" style="max-width:150px"><option value="">${cur && D.locations.get(cur) ? 'Its bin (' + esc(locLabel(cur)) + ')' : 'No bin'}</option>
+        ${locs.filter(l => l.id !== cur).map(l => `<option value="${esc(l.id)}">${esc(locLabel(l.id))}</option>`).join('')}</select>
+        <button class="btn small primary" data-binned="${esc(o.id)}">Binned</button></div>` : ''}</div>`; }).join('')}</div>`).join('')
+    || '<div class="empty">Nothing waiting to be put away.</div>'}`;
+}
+async function binOrder(o, locId) {
+  await patchRecord('part-orders', o.id, x => ({...x, status: 'Binned', binnedDate: today(),
+    events: [...(x.events || []), {what: 'binned' + (locId ? ' → ' + locLabel(locId) : ''), at: Date.now(), by: profile.name}]}));
+  const p = part(o.partId);
+  if (p && locId && binKey(p.locationId) !== locId) await patchRecord('parts', p.id, x => ({...x, locationId: locId, updatedAt: Date.now()}));
+}
+async function qrSvg(text) {
+  if (!window.qrcode) await loadScript('https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js');
+  const qr = window.qrcode(0, 'M'); qr.addData(text); qr.make();
+  return qr.createSvgTag({cellSize: 4, margin: 0, scalable: true});
+}
+async function printBinLabel(id) {
+  try { const ps = binParts(id);
+    document.getElementById('print').innerHTML = `<div class="label">${await qrSvg('dims:bin:' + id)}<div><b>${esc(locLabel(id))}</b>
+      <span>${esc(ps.slice(0, 2).map(p => p.partNumber || p.name).join(', '))}${ps.length > 2 ? ' +' + (ps.length - 2) : ''}</span></div></div>`;
+    window.print(); } catch (e) { toast(e.message); }
+}
+function printBinning() {
+  const rows = sortedLocs().flatMap(l => { const ps = binParts(l.id); return ps.length ? ps.map((p, i) => [i ? '' : locLabel(l.id), p]) : [[locLabel(l.id), null]]; });
+  binParts(null).forEach((p, i) => rows.push([i ? '' : 'No bin', p]));
+  document.getElementById('print').innerHTML = `<h2 style="font:600 14pt Helvetica,Arial">DIMS binning list · ${esc(today())}</h2>
+    <table style="border-collapse:collapse;width:100%;font:10pt Helvetica,Arial">${'<tr>' + ['Bin', 'Part no.', 'Part', 'On hand', 'Counted'].map(h => `<th style="border:1px solid #000;padding:3px 5px;text-align:left">${h}</th>`).join('') + '</tr>'}
+    ${rows.map(([b, p]) => `<tr>${[b, p ? p.partNumber || '' : '', p ? p.name : '(empty)', p ? fmt(num(p.currentStock)) + ' ' + (p.unit || 'ea') : '', ''].map(c => `<td style="border:1px solid #000;padding:3px 5px">${esc(c)}</td>`).join('')}</tr>`).join('')}</table>`;
+  window.print();
 }
 // purchase orders: the same layout and settings as Daedalus (Dashboard ▸ Company profile)
 const POSET = () => ({companyName: '', address: '', phone: '', email: '', website: '', logo: '', shipTo: '', footer: '', poPrefix: 'PO-', nextPo: 1001, fileTag: '', poTag: 'PO', currency: 'CAD', ...((SET.meta || {}).po || {})});
@@ -998,8 +1076,9 @@ function render() {
   if (c) {
     const [kind, id] = [c.v, c.id];
     html = kind === 'part' ? vPart(part(id)) : kind === 'edit' ? vEdit(part(id)) : kind === 'prod' ? vProd(D.prod.get(id))
-      : kind === 'project' ? vProject(D.projects.get(id)) : kind === 'kit' ? vKit(c.kit || kitFromId(id)) : kind === 'activity' ? vActivity() : '';
-    sub = {part: 'Part', edit: 'Edit part', prod: 'Production order', project: 'Project', kit: 'Kit', activity: 'Activity'}[kind] || sub;
+      : kind === 'project' ? vProject(D.projects.get(id)) : kind === 'kit' ? vKit(c.kit || kitFromId(id)) : kind === 'activity' ? vActivity()
+      : kind === 'bins' ? vBins() : kind === 'bin' ? vBin(id) : '';
+    sub = {part: 'Part', edit: 'Edit part', prod: 'Production order', project: 'Project', kit: 'Kit', activity: 'Activity', bins: 'Bins', bin: 'Bin'}[kind] || sub;
   } else html = ({home: vHome, parts: vParts, build: vBuild, buy: vBuy, chat: vChat})[tab]();
   v.innerHTML = html;
   document.getElementById('hdr-sub').textContent = sub;
@@ -1030,6 +1109,9 @@ function findByCode(code) {
 }
 function onCode(code) {
   stopScan();
+  const bm = String(code || '').trim().match(/^dims:bin:(.+)$/i);
+  if (bm) { if (D.locations.get(bm[1])) { tab = 'parts'; stack = [{v: 'bins'}, {v: 'bin', id: bm[1]}]; render(); window.scrollTo(0, 0); toast('Bin ' + locLabel(bm[1])); }
+            else toast('That bin isn\'t in DIMS any more'); return; }
   const hits = findByCode(code);
   if (hits.length === 1) { tab = 'parts'; stack = [{v: 'part', id: hits[0].id}]; render(); window.scrollTo(0, 0); toast('Found ' + hits[0].name); return; }
   tab = 'parts'; stack = []; search = String(code).replace(/^dims:part:/i, ''); pfilter = 'all'; render();
@@ -1121,6 +1203,7 @@ document.addEventListener('submit', async e => {
 });
 document.addEventListener('input', e => {
   if (e.target.id === 'q') { search = e.target.value; const pos = e.target.selectionStart; render(); const n = document.getElementById('q'); n.focus(); n.setSelectionRange(pos, pos); }
+  if (e.target.id === 'bq') { binSearch = e.target.value; const pos = e.target.selectionStart; render(); const n = document.getElementById('bq'); n.focus(); n.setSelectionRange(pos, pos); }
 });
 document.addEventListener('change', e => {
   const t = e.target;
@@ -1163,7 +1246,14 @@ document.addEventListener('click', e => {
   if (d.pick) { const c = current(), k = c.kit || kitFromId(c.id), p = part(d.pick), n = num(d.qty);
     run(t, async () => { await record(p, 'usage', n, `Kit: ${k.name} ×${k.units} [kit ${k.key}]`); toast(`Picked ${fmt(n)} × ${p.name}`); render(); }); return; }
   if (d.recv) { const o = D.orders.get(d.recv), n = num(document.getElementById('rq-' + d.recv).value);
-    run(t, async () => { await receiveOrder(o, n); toast(`Received ${fmt(n)}`); render(); }); return; }
+    run(t, async () => { await receiveOrder(o, n); toast(`Received ${fmt(n)} — put it away under To bin`); render(); }); return; }
+  if (d.binned) { const o = D.orders.get(d.binned), loc = document.getElementById('bb-' + d.binned).value;
+    run(t, async () => { await binOrder(o, loc); toast('Binned' + (loc ? ' in ' + locLabel(loc) : '')); render(); }); return; }
+  if (d.bincount) { const p = part(d.bincount), box = document.getElementById('bc-' + d.bincount);
+    if (box.value === '') { toast('Enter what is in the bin'); return; }
+    const n = num(box.value), diff = n - num(p.currentStock); if (!diff) { toast(`${p.name}: count matches`); return; }
+    run(t, async () => { await record(p, diff < 0 ? 'usage' : 'receiving', Math.abs(diff), `Bin count${p.locationId ? ' ' + locLabel(p.locationId) : ''}: ${fmt(num(p.currentStock))} → ${fmt(n)}`);
+      toast(`Counted ${fmt(n)} × ${p.name}`); render(); }); return; }
   if (d.status) { const id = current().id, s = d.status;
     run(t, async () => { await patchRecord('production-orders', id, x => { if ((x.status || 'Not Started') === s) return x;
       return {...x, status: s, ...(s === 'Complete' ? {completedDate: today()} : {}), events: [...(x.events || []), {at: Date.now(), by: profile.name, what: `Status: ${s}`}], readBy: []}; });
@@ -1191,6 +1281,13 @@ document.addEventListener('click', e => {
     if (a === 'goBuild') { tab = 'build'; buildSeg = arg; stack = []; render(); return; }
     if (a === 'adhoc') { const pid = document.getElementById('kp').value, units = Math.max(1, Math.floor(num(document.getElementById('ku').value) || 1)); if (pid) go({v: 'kit', id: `proj:${pid}:${units}`}); return; }
     if (a === 'label') { printLabel(part(arg)); return; }
+    if (a === 'binlabel') { printBinLabel(arg); return; }
+    if (a === 'binprint') { printBinning(); return; }
+    if (a === 'binput') { const words = prompt('Part name or number to put in ' + locLabel(arg)); if (!words) return;
+      const w = words.toLowerCase().split(/\s+/).filter(Boolean), hits = [...D.parts.values()].filter(p => !p.discontinued && w.every(x => label(p).toLowerCase().includes(x)));
+      if (!hits.length) { toast('No part matches'); return; } if (hits.length > 1 && !hits.some(p => label(p).toLowerCase() === words.toLowerCase())) { toast(`${hits.length} parts match — be more exact`); return; }
+      const p = hits.find(p => label(p).toLowerCase() === words.toLowerCase()) || hits[0];
+      run(t, async () => { await patchRecord('parts', p.id, x => ({...x, locationId: arg, updatedAt: Date.now()})); toast(`${p.name} → ${locLabel(arg)}`); render(); }); return; }
     if (a === 'order') { const p = part(arg), b = bestSupplier(p) || suppliers(p)[0], v = b ? b.name : '';
       newPO(v, [poLine(p, Math.max(1, num(p.reorderQty) || 1), v)]); tab = 'buy'; buySeg = 'po'; stack = []; render(); window.scrollTo(0, 0); return; }
     if (a === 'finishby') { const id = current().id, val = document.getElementById('fb').value;
