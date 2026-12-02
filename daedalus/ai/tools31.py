@@ -79,6 +79,20 @@ TOOLS31 = [
          "colors": O, "mass_override": O, "type": S, "children": S, "fields": A, "values": O, "order": {},
          "previews": S, "path": S, "configurations": A, "remove": A, "hole_below": N, "keep_above_mm": N},
          "required": ["action"]}},
+    {"name": "tree_tools",
+     "description": ("Design tree and presentation. action folder (name, features) | dissolve_folder (name) | favorite "
+                     "(feature, on) | tags (feature, tags []) | tagged (tag) | comment (target, text) | comments | "
+                     "description (feature, text) | dependencies (feature) | freeze (feature, or none to thaw) | "
+                     "journal (text — omit to read) | attach (path, embed) | markups | appearance (object, preset, "
+                     "color, metallic, roughness, opacity, texture, decal {image, face_near, size}) | appearances_list "
+                     "| scene (name)."),
+     "input_schema": {"type": "object", "properties": {
+         "action": {"type": "string", "enum": ["folder", "dissolve_folder", "favorite", "tags", "tagged", "comment",
+                                               "comments", "description", "dependencies", "freeze", "journal",
+                                               "attach", "markups", "appearance", "appearances_list", "scene"]},
+         "name": S, "features": A, "feature": S, "on": B, "tags": A, "tag": S, "target": S, "text": S, "path": S,
+         "embed": B, "object": S, "preset": S, "color": S, "metallic": N, "roughness": N, "opacity": N,
+         "texture": S, "decal": O}, "required": ["action"]}},
     {"name": "document_tools",
      "description": ("Document-level tools. action mass (coordinate {origin, x, y}, override) — inertia tensor, "
                      "principal axes | properties | set_properties (props, configuration) | property_form (fields "
@@ -141,6 +155,8 @@ def run31(doc, name, args):
         return _cfg(d, args)
     if name == "document_tools":
         return _doc(d, args)
+    if name == "tree_tools":
+        return _tree(d, args)
     if name == "display_state":
         a = args["action"]
         if a == "list":
@@ -317,6 +333,56 @@ def _doc(d, g):
     if a == "pack_and_go":
         return J(d.pack_and_go(g["dest"], g.get("prefix", ""), g.get("suffix", ""), g.get("zip_name"),
                                g.get("include_drawings_pdf", False)))
+    return None
+
+
+def _tree(d, g):
+    a = g["action"]
+    if a == "folder":
+        d.add_to_folder(g["name"], g.get("features") or [], checkpoint=False)
+        return J({"ok": True, "folders": d.tree_folders()})
+    if a == "dissolve_folder":
+        d.dissolve_folder(g["name"])
+        return J({"ok": True})
+    if a == "favorite":
+        d.set_favorite(g["feature"], g.get("on", True))
+        return J({"favorites": d.favorites()})
+    if a == "tags":
+        d.set_tags(g["feature"], g.get("tags") or [])
+        return J({"tags": d.tags()})
+    if a == "tagged":
+        return J({"features": d.features_tagged(g["tag"])})
+    if a == "comment":
+        return J({"ok": True, "comment": d.add_comment(g.get("target") or "__doc__", g["text"])})
+    if a == "comments":
+        return J({"comments": d.all_comments()})
+    if a == "description":
+        d.set_description(g["feature"], g.get("text", ""))
+        return J({"ok": True})
+    if a == "dependencies":
+        return J(d.dependency_tree(g["feature"]))
+    if a == "freeze":
+        d.set_freeze(g.get("feature") or None)
+        return J({"ok": True, "frozen_through": g.get("feature")})
+    if a == "journal":
+        if g.get("text") is not None:
+            d.set_journal(g["text"])
+        j = d.journal()
+        return J({"text": j.get("text", ""), "attachments": [x["name"] for x in j["attachments"]]})
+    if a == "attach":
+        return J({"ok": True, "attachment": d.attach(g["path"], g.get("embed", False))})
+    if a == "markups":
+        return J({"markups": [{k: v for k, v in m.items() if k != "image"} for m in d.markups()]})
+    if a == "appearance":
+        return J({"ok": True, "appearance": d.set_appearance(g["object"], g.get("preset"), g.get("color"),
+                                                             g.get("metallic"), g.get("roughness"), g.get("opacity"),
+                                                             g.get("texture"), g.get("decal"), checkpoint=False)})
+    if a == "appearances_list":
+        from ..core.tree31 import APPEARANCES, SCENES
+        return J({"appearances": list(APPEARANCES), "scenes": list(SCENES), "set": d.appearances()})
+    if a == "scene":
+        d.set_scene(g["name"])
+        return J({"ok": True})
     return None
 
 
