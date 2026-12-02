@@ -9,7 +9,7 @@ Parametric desktop CAD with an AI modelling copilot.<br>
 Python · Qt (PySide6) · OpenCASCADE (build123d / OCP) · VTK
 </p>
 
-<p align="center"><b>v3.0.46</b> · Windows (also runs on Linux/macOS) · <a href="#version-history">Version history</a></p>
+<p align="center"><b>v3.0.47</b> · Windows (also runs on Linux/macOS) · <a href="#version-history">Version history</a></p>
 
 <p align="center"><img src="docs/screenshot.png" width="860" alt="Daedalus main window"></p>
 
@@ -770,6 +770,7 @@ Daedalus's own. No SolidWorks code, icons, assets or trade dress are used — do
 
 | Version | Highlights |
 |---|---|
+| **3.0.47** | DIMS Mobile: the phone / tablet app (Home, Parts with scanning, Build with kits, Buy with reorder / receive / purchase orders, Chat) with binning (bins, bin counts, put-away of received orders) — served from your PC over Wi-Fi (Tools ▸ Shop floor ▸ DIMS Mobile on your phone) or GitHub Pages · Drawings: Dimension all (ordinate dimensions to every feature, radius / slot / hole callouts, centre lines) · Fix: arcs inflated a view's overall dimensions · DIMS speed on large inventories (duplicate check, tables build rows as you scroll) · Windows installer and Daedalus.exe (release workflow) |
 | **3.0.46** | Plugins: Python plugins (folder or pip) add commands, ribbon buttons, features, importers / exporters, DIMS reports, AI tools and event handlers; Tools ▸ Plugins manager with a crash guard; --new-plugin scaffold · Macro recorder and Python console · Onshape, KeyCreator, Mastercam hand-off, SolidWorks PDM / Autodesk Vault · CNC machines (Fanuc FOCAS, LinuxCNC, DNC) with status into production · 3D printing (slicers, OctoPrint / Moonraker) · Zebra / Brother QR labels · Digi-Key and Mouser APIs, vendor price files · shipment tracking (UPS, FedEx, Canada Post) · Uninstall (Help ▸ Uninstall Daedalus…, --uninstall) · Fix: PO PDF company block no longer overlaps the Vendor / Ship To boxes |
 | **3.0.45** | Fix: the cryptography package is now a requirement (McMaster-Carr client certificates; GitHub test runs pass again) — existing installs get it with this update · Catalog lookup says to run Setup check if it's missing |
 | **3.0.44** | Icarus engines: Claude, ChatGPT and Gemini on your own plan (Claude Code, Codex, Gemini CLI), any OpenAI-compatible server (GPT, LM Studio, Jan, OpenRouter…), Ollama with any model (prompted tools, thinking, Models… manager) · Connect AI apps (ChatGPT desktop / Codex, Gemini CLI, Claude Code, LM Studio, Cursor, Windsurf, VS Code) · DIMS: request-for-quote emails and Quotes, McMaster-Carr catalog lookup and price refresh · Versions and release (check in, compare, review, revision letters, release package) · Microsoft 365: Teams alerts, OneDrive workbook pull / push · Accounting link (QuickBooks Online / Xero, off by default) · Compute: CUDA flow on NVIDIA graphics cards, multithreaded CPU, GPU / PARDISO solves |
