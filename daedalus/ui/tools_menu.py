@@ -74,6 +74,7 @@ def _integrations(window, t, act):
     def lazy(mod, fn):
         return lambda: getattr(__import__(f"daedalus.ui.{mod}", fromlist=["x"]), fn)(window)
     shop = t.addMenu("Shop floor")
+    act(shop, "DIMS Mobile on your phone…", lazy("mobile_ui", "open_mobile"))
     act(shop, "Machines (CNC)…", lazy("machines_ui", "open_machines"))
     act(shop, "3D printing…", lazy("printing_ui", "open_printing"))
     act(shop, "Label printers…", lazy("labels_ui", "open_printers"))

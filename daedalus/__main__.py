@@ -97,6 +97,11 @@ def main():
             plugins.load_all()
         except Exception:  # noqa: BLE001
             pass
+    try:                                              # DIMS Mobile served to phones on the Wi-Fi, if left on
+        from .ui.mobile_ui import autostart as _mobile
+        _mobile()
+    except Exception:  # noqa: BLE001
+        pass
     try:                                              # Settings ▸ PDM: Daedalus check-ins go to the vault too
         from .links import pdm
         pdm.install_hooks()
