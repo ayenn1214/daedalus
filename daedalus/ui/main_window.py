@@ -1834,6 +1834,10 @@ class MainWindow(QMainWindow):
         act(h, "Design data calculators…", lambda: self.design_data(0))
         act(h, "Reference library (your handbooks)…", lambda: self.design_data(1))
         act(h, "Splash screen…", lambda: __import__("daedalus.ui.splash", fromlist=["editor"]).editor(self).exec())
+        h.addSeparator()
+        act(h, "Uninstall Daedalus…", lambda: __import__("daedalus.ui.uninstall_ui", fromlist=["x"])
+            .open_uninstall(self))
+        h.addSeparator()
         act(h, "About", lambda: QMessageBox.about(
             self, APP_NAME, f"<b>{APP_NAME}</b> {__version__}<br>Parametric CAD on OpenCASCADE "
                             f"with Icarus, an AI modelling copilot (local Ollama models or Claude)."))

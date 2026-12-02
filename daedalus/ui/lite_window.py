@@ -116,6 +116,9 @@ class LiteWindow(QMainWindow):
         act(h, "Crash reports folder…", lambda: __import__("PySide6.QtGui", fromlist=["x"]).QDesktopServices.openUrl(
             __import__("PySide6.QtCore", fromlist=["x"]).QUrl.fromLocalFile(
                 str(__import__("daedalus.crash", fromlist=["x"]).crash_dir()))))
+        h.addSeparator()
+        act(h, "Uninstall Daedalus…", lambda: __import__("daedalus.ui.uninstall_ui", fromlist=["x"])
+            .open_uninstall(self))
 
     def report_bug(self):
         if self.inventory_page is not None:

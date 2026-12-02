@@ -73,7 +73,7 @@ settings are migrated on first launch.
 
 ## Contents
 [Highlights](#highlights) · [Install](#install) · [Features](#features) · [Icarus copilot](#icarus-copilot) · [Claude Desktop](#claude-desktop) · [CAD Link](#cad-link) ·
-[Plugins and scripting](#plugins-and-scripting) · [Shop floor](#shop-floor) ·
+[Plugins and scripting](#plugins-and-scripting) · [Shop floor](#shop-floor) · [Uninstall](#uninstall) ·
 [Keys & mouse](#keys--mouse) · [Tips](#tips) · [Architecture](#architecture) · [Development](#development) ·
 [Version history](#version-history) · [Roadmap](#roadmap) · [License](#license)
 
@@ -711,6 +711,30 @@ daedalus/
 ```
 
 To add a feature, write one class in `core/`. It then shows up in the Inspector, the file format and Icarus's tools.
+
+---
+
+## Uninstall
+
+Help ▸ **Uninstall Daedalus…**, or `python -m daedalus --uninstall` (add `--yes`, `--keep-settings`, `--delete-data`).
+
+If you installed with DaedalusSetup, its own uninstaller runs. Otherwise Daedalus removes what it set up:
+
+- Daedalus's entry in Claude Desktop and the connected AI apps (their other settings stay)
+- the Fusion add-in and the Rhino link
+- shortcuts and the `.daedalus` file type
+- caches
+- your Daedalus settings, unless you keep them
+- the program folder, once Daedalus has closed (never a git checkout)
+
+Your plugins, macros, sheet formats and handbooks are removed only if you tick that option.
+
+These are never touched:
+
+- your parts and drawings
+- DIMS data
+- `Documents/DIMS`
+- Ollama and its models
 
 ---
 

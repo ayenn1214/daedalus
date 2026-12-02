@@ -27,6 +27,9 @@ def main():
     if cad:                                          # CAD Link (add --demo for a simulated session)
         from .sw.ui import run
         sys.exit(run(demo="--demo" in flags, app=cad))
+    if "--uninstall" in flags:                       # remove Daedalus: --uninstall [--yes] [--keep-settings] [--delete-data]
+        from .uninstall import cli as _uninstall
+        sys.exit(_uninstall(sys.argv[1:]))
     if "--new-plugin" in flags:                      # scaffold a plugin: --new-plugin "Name" [folder]
         from .plugins import cli_new
         i = sys.argv.index("--new-plugin")
