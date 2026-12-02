@@ -918,6 +918,34 @@ def regenerate(doc, drawing: Drawing):
 ORTHO = ("base", "projected", "flat", "auxiliary")
 
 
+def anchor(view, by: str = "origin") -> list[float] | None:
+    """Where a view's model origin (by="origin") or the middle of the part (by="center") sits on the sheet (mm)."""
+    s = float(view.get("scale", view.get("_scale", 1.0)) or 1.0)
+    if by == "origin":
+        if not view.get("_basis") or view.get("center") is None:
+            return None
+        d, u, r = (np.asarray(q, float) for q in view["_basis"])
+        lx, ly = _project_point([0.0, 0.0, 0.0], np.asarray(view["center"], float), d, u, r)
+    else:
+        x0, y0, x1, y1 = view.get("_bbox", (0, 0, 0, 0))
+        lx, ly = (x0 + x1) / 2, (y0 + y1) / 2
+    return [view["x"] + lx * s, view["y"] + ly * s]
+
+
+def align(view, ref, direction: str = "horizontal", by: str = "origin") -> dict:
+    """Move `view` so its origin / part centre lines up with `ref`'s — horizontal: same height, vertical: same x.
+    ref may be another view or a sheet point [x, y]."""
+    a = anchor(view, by)
+    b = list(ref) if isinstance(ref, (list, tuple)) else anchor(ref, by)
+    if a is None or b is None:
+        raise ValueError("That view has no model origin to align by — use the part centre")
+    if direction.startswith("h"):
+        view["y"] += b[1] - a[1]
+    else:
+        view["x"] += b[0] - a[0]
+    return view
+
+
 def mark_primary(views):
     """Every-feature dimensioning: the orthographic view that shows the part best (most arcs, holes and outline)
     carries the full set; the others only add the directions it can't show (thickness)."""

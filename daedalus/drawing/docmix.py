@@ -287,6 +287,42 @@ class DrawingDocMixin:
         self._emit()
         return dr
 
+    def align_drawing_view(self, view: str, to: str = "", direction: str = "horizontal", by: str = "origin",
+                           drawing: str | None = None, sheet: str | None = None) -> dict:
+        """Line a view up with another: direction horizontal (same height) | vertical (same x); by origin (the model
+        origin of both) | center (the middle of the part). to: the other view, or "sheet" (the sheet's centre)."""
+        from ..drawing import views as dv
+        dr = self.drawing(drawing)
+        sh = dr.sheet(sheet)
+
+        def find(ref):
+            return next((q for q in sh.views if q["id"] == ref or (q.get("label") or "") == ref or q.get("dir") == ref),
+                        None)
+        v = find(view)
+        if v is None:
+            raise FeatureError(f"No view '{view}' on {sh.name}")
+        if direction not in ("horizontal", "vertical"):
+            raise FeatureError("direction: horizontal | vertical")
+        if by not in ("origin", "center"):
+            raise FeatureError("by: origin | center")
+        if to in ("sheet", "", None):
+            W, H = sh.dims()
+            ref = [W / 2, H / 2]
+        else:
+            ref = find(to)
+            if ref is None or ref is v:
+                raise FeatureError(f"No other view '{to}' on {sh.name}")
+        dv.regenerate(self, dr)
+        self.checkpoint()
+        try:
+            dv.align(v, ref, direction, by)
+        except ValueError as e:
+            raise FeatureError(str(e)) from e
+        dv.regenerate(self, dr)
+        self.dirty = True
+        self._emit()
+        return v
+
     def set_drawing_view(self, view: str, drawing: str | None = None, sheet: str | None = None, breaks=None,
                          label: str | None = None, scale: float | None = None, x: float | None = None,
                          y: float | None = None, hidden: bool | None = None, broken_out=None):

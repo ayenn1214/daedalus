@@ -1184,6 +1184,12 @@ class DrawingPage(QWidget):
         m.addAction("Auxiliary view (click along an inclined edge)…", self.add_auxiliary)
         m.addAction("Break the selected view (two clicks)…", self.add_break)
         m.addAction("Remove breaks from the selected view", self.clear_breaks)
+        am = m.addMenu("Align the selected view")
+        for lab, dirn, by in (("Horizontal by origin", "horizontal", "origin"),
+                              ("Vertical by origin", "vertical", "origin"),
+                              ("Horizontal by part centre", "horizontal", "center"),
+                              ("Vertical by part centre", "vertical", "center")):
+            am.addAction(lab + "…", lambda d_=dirn, b_=by: self.align_view(d_, b_))
         m.addSeparator()
         m.addAction("Add revision…", self.add_revision)
         m.addSeparator()
@@ -1439,6 +1445,30 @@ class DrawingPage(QWidget):
         self.canvas.tool = "_pick2"
         self.canvas.pts = []
         self._hook_pick()
+
+    def align_view(self, direction, by):
+        """Line the selected view up with another (picked from a list) or the sheet centre."""
+        dr, sh = self.current_drawing(), self.current_sheet()
+        if dr is None or not (self.canvas.sel and self.canvas.sel[0] == "view"):
+            return self.status.emit("Select the view to move first")
+        vid = self.canvas.sel[1]
+
+        def name(v):
+            return v.get("label") or {"base": "Base", "projected": "Projected"}.get(v.get("kind"), "View") + \
+                f" ({v.get('dir', '')})"
+        others = [v for v in sh.views if v["id"] != vid and v.get("kind") != "detail"]
+        labels = [name(v) for v in others] + ["Sheet centre"]
+        what = {"origin": "origin", "center": "part centre"}[by]
+        lab, ok = QInputDialog.getItem(self, "Align view", f"Line its {what} up {direction}ly with:", labels, 0, False)
+        if not ok:
+            return
+        to = "sheet" if lab == "Sheet centre" else others[labels.index(lab)]["id"]
+        try:
+            self.doc.align_drawing_view(vid, to, direction, by, dr.name, sh.name)
+        except Exception as e:  # noqa: BLE001
+            return self._err("Align view", e)
+        self.refresh(regen=True)
+        self.status.emit(f"Aligned {direction}ly by {what}")
 
     def clear_breaks(self):
         par = self._parent_view()

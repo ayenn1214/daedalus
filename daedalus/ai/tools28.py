@@ -52,6 +52,15 @@ TOOLS28 = [
      "input_schema": {"type": "object", "properties": {
          "drawing": S, "view": S, "breaks": {"type": "array"}, "label": S, "scale": N, "x": N, "y": N,
          "hidden": {"type": "boolean"}, "broken_out": {"type": "object"}}, "required": ["view"]}},
+    {"name": "align_drawing_view",
+     "description": ("Line a drawing view up with another view (or the sheet centre): direction horizontal (same "
+                     "height) | vertical (same x), by origin (both views' model origins line up) | center (the "
+                     "middle of the part)."),
+     "input_schema": {"type": "object", "properties": {
+         "drawing": S, "view": S, "to": {"type": "string", "description": "the other view's id, label or "
+                                                                          "direction, or 'sheet'"},
+         "direction": {"type": "string", "enum": ["horizontal", "vertical"]},
+         "by": {"type": "string", "enum": ["origin", "center"]}}, "required": ["view", "to"]}},
     {"name": "drawing_notes",
      "description": ("Numbered notes, lower left of a drawing sheet. action add (text, or template: Dimensions, "
                      "Units, Tolerances, Break edges, Heat treatment, Welding, Plating / coating, Surface preparation, "
@@ -222,6 +231,10 @@ def run28(doc, name, args):
                                scale=args.get("scale"), x=args.get("x"), y=args.get("y"), hidden=args.get("hidden"),
                                broken_out=args.get("broken_out"))
         return J({"ok": True, "id": v["id"], "bbox": v.get("_bbox"), "break_shift": v.get("_break_shift")})
+    if name == "align_drawing_view":
+        v = d.align_drawing_view(args["view"], args.get("to", ""), args.get("direction", "horizontal"),
+                                 args.get("by", "origin"), args.get("drawing"))
+        return J({"ok": True, "id": v["id"], "x": round(v["x"], 3), "y": round(v["y"], 3)})
     if name == "drawing_notes":
         a = args["action"]
         if a == "add":

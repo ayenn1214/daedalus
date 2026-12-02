@@ -70,3 +70,23 @@ def test_every_feature(plate):
     assert sorted(v for _a, v in side) == sorted(["0", ".125"])      # thickness once, nothing repeated
     top_view = next(v for v in dr.sheets[0].views if v["dir"] == "top")
     assert top_view["_primary"] and sum(1 for a in top_view["_auto"] if a.get("style") == "center") >= 6
+
+
+def test_align_views(plate):
+    from daedalus.drawing import views as V
+    dr = plate.drawing("D1")
+    sh = dr.sheets[0]
+    top = next(v for v in sh.views if v["dir"] == "top")
+    right = next(v for v in sh.views if v["dir"] == "right")
+    right["y"] += 37.0                                         # knocked out of line
+    plate.align_drawing_view(right["id"], "top", "horizontal", "origin", "D1")
+    assert abs(V.anchor(right, "origin")[1] - V.anchor(top, "origin")[1]) < 1e-6
+    plate.align_drawing_view(right["id"], "top", "vertical", "center", "D1")
+    assert abs(V.anchor(right, "center")[0] - V.anchor(top, "center")[0]) < 1e-6
+    W, H = sh.dims()
+    plate.align_drawing_view("top", "sheet", "horizontal", "center", "D1")
+    assert abs(V.anchor(top, "center")[1] - H / 2) < 1e-6
+    from daedalus.ai.tools import ToolExecutor
+    out, err = ToolExecutor(plate).run("align_drawing_view", {"view": "right", "to": "top", "direction": "vertical",
+                                                             "by": "origin", "drawing": "D1"})
+    assert not err and abs(V.anchor(right, "origin")[0] - V.anchor(top, "origin")[0]) < 1e-6
