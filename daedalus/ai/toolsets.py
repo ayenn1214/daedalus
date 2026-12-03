@@ -31,6 +31,9 @@ def select(tool_set: str = "core", tools: list[dict] | None = None, limit: int |
         out = [t for t in allt if t["name"] in CORE_TOOLS]
     elif tool_set == "model":
         out = [t for t in allt if not t["name"].startswith(DIMS_PREFIX)]
+        if len(out) > API_TOOL_LIMIT:                  # fit the API: the 3.1 multi-action tools go last
+            from .tools31 import NAMES as _N31
+            out = sorted(out, key=lambda t: t["name"] in _N31)[:API_TOOL_LIMIT]
     elif tool_set == "dims":
         out = [t for t in allt if t["name"].startswith(DIMS_PREFIX) or t["name"] in ("get_model", "get_bom")]
     else:
