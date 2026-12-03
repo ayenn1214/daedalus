@@ -93,6 +93,29 @@ TOOLS31 = [
          "name": S, "features": A, "feature": S, "on": B, "tags": A, "tag": S, "target": S, "text": S, "path": S,
          "embed": B, "object": S, "preset": S, "color": S, "metallic": N, "roughness": N, "opacity": N,
          "texture": S, "decal": O}, "required": ["action"]}},
+    {"name": "drawing_tools",
+     "description": ("More drawing work (sheet mm unless noted). action hole_table (view, origin lower_left|… or "
+                     "[x,y] view mm, decimals) | center_marks (view) | centerlines (view) | dowels (view, diameter) | "
+                     "bend_table | design_table | table (cells [[…]], title, at) | table_excel (index, path) | symbol "
+                     "(symbol weld|datum_target|cloud|note|centermark|centerline|dowel + its props: weld p, at, type "
+                     "fillet|groove|square|bevel|plug|spot|seam, size, length, pitch, all_around, field, other_side, "
+                     "both_sides, contour, process · datum_target p, at, label, size, kind point|line|area · cloud "
+                     "shape rect|ellipse|poly|free, pts, note · note p, text, border, leader [[x,y]…], upper) | "
+                     "stack_balloons (indexes, direction) | magnetic_line (a, b, indexes) | balloon_layout (view, "
+                     "layout square|circle|top|bottom|left|right) | crop (view, region [[x,y]…] view mm or null) | "
+                     "rotate (view, angle) | relative_view (front [x,y,z], top) | alternate (view, poses {obj: pose} or "
+                     "a Mate Controller position name) | shaded (direction, size, at) | format_painter (source, "
+                     "targets) | spell_check | print (path, scale 1 = 1:1 or 'fit', paper, landscape)."),
+     "input_schema": {"type": "object", "properties": {
+         "action": {"type": "string", "enum": ["hole_table", "center_marks", "centerlines", "dowels", "bend_table",
+                                               "design_table", "table", "table_excel", "symbol", "stack_balloons",
+                                               "magnetic_line", "balloon_layout", "crop", "rotate", "relative_view",
+                                               "alternate", "shaded", "format_painter", "spell_check", "print"]},
+         "drawing": S, "sheet": S, "view": S, "origin": {}, "decimals": {"type": "integer"}, "diameter": N,
+         "cells": A, "title": S, "at": A, "index": {"type": "integer"}, "path": S, "symbol": S, "props": O,
+         "indexes": A, "direction": {}, "a": A, "b": A, "layout": S, "region": {}, "angle": N, "front": A, "top": A,
+         "poses": {}, "size": N, "source": {"type": "integer"}, "targets": A, "scale": {}, "paper": S,
+         "landscape": B}, "required": ["action"]}},
     {"name": "document_tools",
      "description": ("Document-level tools. action mass (coordinate {origin, x, y}, override) — inertia tensor, "
                      "principal axes | properties | set_properties (props, configuration) | property_form (fields "
@@ -157,6 +180,8 @@ def run31(doc, name, args):
         return _doc(d, args)
     if name == "tree_tools":
         return _tree(d, args)
+    if name == "drawing_tools":
+        return _drw(d, args)
     if name == "display_state":
         a = args["action"]
         if a == "list":
@@ -383,6 +408,60 @@ def _tree(d, g):
     if a == "scene":
         d.set_scene(g["name"])
         return J({"ok": True})
+    return None
+
+
+def _drw(d, g):
+    a = g["action"]
+    dr, sh = g.get("drawing"), g.get("sheet")
+    if a == "hole_table":
+        return J(d.add_hole_table(g["view"], g.get("origin", "lower_left"), g.get("at"), dr, sh, g.get("decimals", 2)))
+    if a == "center_marks":
+        return J({"marks": d.add_center_marks(g["view"], dr, sh)})
+    if a == "centerlines":
+        return J({"centerlines": d.add_centerlines(g["view"], dr, sh)})
+    if a == "dowels":
+        return J({"dowels": d.add_dowel_symbols(g["view"], float(g["diameter"]), 0.05, dr, sh)})
+    if a == "bend_table":
+        return J({"ok": True, "rows": d.add_bend_table(None, g.get("at"), dr, sh)["cells"]})
+    if a == "design_table":
+        return J({"ok": True, "rows": d.add_design_table(g.get("at"), dr, sh)["cells"]})
+    if a == "table":
+        d.add_table(g["cells"], g.get("at"), g.get("title", ""), None, dr, sh)
+        return J({"ok": True})
+    if a == "table_excel":
+        return J({"ok": True, "path": d.table_to_excel(int(g.get("index", 0)), g["path"], dr, sh)})
+    if a == "symbol":
+        return J({"ok": True, "item": d.add_symbol(g["symbol"], dr, sh, **(g.get("props") or {}))})
+    if a == "stack_balloons":
+        return J({"ok": True, "balloon": d.stack_balloons(g.get("indexes"), g.get("direction", "right"), dr, sh)})
+    if a == "magnetic_line":
+        return J({"ok": True, "balloons": d.align_balloons(g["a"], g["b"], g.get("indexes"), dr, sh)})
+    if a == "balloon_layout":
+        d.balloon_layout(g["view"], g.get("layout", "square"), dr, sh)
+        return J({"ok": True})
+    if a == "crop":
+        d.crop_view(g["view"], g.get("region"), dr, sh)
+        return J({"ok": True})
+    if a == "rotate":
+        d.rotate_view(g["view"], float(g.get("angle", 90)), dr, sh)
+        return J({"ok": True})
+    if a == "relative_view":
+        v = d.add_relative_view(g["front"], g.get("top"), drawing=dr, sheet=sh)
+        return J({"ok": True, "id": v["id"]})
+    if a == "alternate":
+        d.add_alternate_position(g["view"], g["poses"], dr, sh)
+        return J({"ok": True})
+    if a == "shaded":
+        return J({"ok": True, "image": d.add_shaded_view(g.get("direction", "iso"), g.get("at"),
+                                                         float(g.get("size", 80)), dr, sh)})
+    if a == "format_painter":
+        return J({"ok": True, "items": d.format_painter(int(g["source"]), g.get("targets") or [], dr, sh)})
+    if a == "spell_check":
+        return J({"words": d.spell_check(dr)})
+    if a == "print":
+        return J({"ok": True, "path": d.export_drawing(g["path"], dr, None, print_scale=g.get("scale", 1.0),
+                                                       paper=g.get("paper"), landscape=g.get("landscape", True))})
     return None
 
 

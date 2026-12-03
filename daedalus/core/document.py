@@ -24,6 +24,7 @@ from ..drawing.docmix import DrawingDocMixin
 from .asm31 import Asm31Mixin
 from .config31 import Config31Mixin
 from .tree31 import Tree31Mixin
+from ..drawing.docmix31 import Drawing31Mixin
 from .doc_v28 import DEFAULT_CONFIG, V28Mixin
 
 MATERIALS = {m.name: m.density for m in matlib.LIBRARY}   # name -> density g/cm³ (back-compat)
@@ -172,7 +173,7 @@ def _owners_cached(body, tools, names):
     return memo[key]
 
 
-class Document(Tree31Mixin, Config31Mixin, Asm31Mixin, V28Mixin, DrawingDocMixin):
+class Document(Tree31Mixin, Config31Mixin, Asm31Mixin, Drawing31Mixin, V28Mixin, DrawingDocMixin):
     def __init__(self):
         self.features: list[Feature] = []
         self.rollback: int | None = None      # evaluate features[:rollback]

@@ -545,10 +545,11 @@ class DrawingDocMixin:
 
     def add_drawing_item(self, item: dict, drawing: str | None = None, sheet: str | None = None):
         """A 2D entity in sheet mm (see daedalus.drawing.model for the primitive schema)."""
+        from .annot31 import NEW_TYPES as _N31
         if item.get("t") not in ("line", "poly", "circle", "arc", "text", "hatch", "dim", "balloon", "gdt", "datum",
-                                 "finish"):
+                                 "finish") + _N31:
             raise FeatureError("item t: line | poly | circle | arc | text | hatch | dim | balloon | gdt | datum | "
-                               "finish")
+                               "finish | " + " | ".join(_N31))
         if item.get("t") == "gdt":
             from ..drawing.annot import GDT
             if item.get("symbol", "position") not in GDT:

@@ -892,6 +892,8 @@ def regenerate(doc, drawing: Drawing):
             if v.get("kind") != "detail":
                 try:
                     compute(doc, v, opts)
+                    if v.get("alternate"):
+                        v["_alt"] = alternate_prims(doc, v, opts)
                     if v.get("breaks"):
                         from .annot import apply_breaks
                         apply_breaks(v)
@@ -916,6 +918,48 @@ def regenerate(doc, drawing: Drawing):
 
 
 ORTHO = ("base", "projected", "flat", "auxiliary")
+
+
+def alternate_prims(doc, view, opts):
+    """An alternate position: the view's lines with some components moved (view['alternate'] = {obj: pose}),
+    drawn as phantom lines over the main view, minus what didn't move."""
+    alt = view.get("alternate") or {}
+    saved = {o.name: list(o.pose) for o in doc.objects}
+    try:
+        for n, pose in alt.items():
+            if doc.has_obj(n):
+                doc.obj(n).pose = [float(x) for x in pose]
+        tmp = {k: v for k, v in view.items() if not k.startswith("_") or k == "_basis"}
+        tmp.pop("alternate", None)
+        tmp["objects"] = [n for n in alt if doc.has_obj(n)]
+        compute(doc, tmp, opts)
+        center, basis = view.get("center"), view.get("_basis")
+        prims = tmp.get("_prims", [])
+        if center is not None and tmp.get("center") is not None and basis:
+            d, u, r = (np.asarray(q, float) for q in basis)
+            dc = np.asarray(tmp["center"], float) - np.asarray(center, float)
+            sx, sy = float(dc @ r), float(dc @ u)
+            prims = [_shift_prim(p, sx, sy) for p in prims]
+        return [p for p in prims if p.get("style", "visible") == "visible"]
+    except Exception:  # noqa: BLE001
+        return []
+    finally:
+        for o in doc.objects:
+            o.pose = saved.get(o.name, o.pose)
+
+
+def _shift_prim(p, dx, dy):
+    q = dict(p)
+    mv = lambda a: [a[0] + dx, a[1] + dy]  # noqa: E731
+    if "a" in q:
+        q["a"], q["b"] = mv(q["a"]), mv(q["b"])
+    if "pts" in q:
+        q["pts"] = [mv(a) for a in q["pts"]]
+    if "c" in q:
+        q["c"] = mv(q["c"])
+    if "p" in q:
+        q["p"] = mv(q["p"])
+    return q
 
 
 def anchor(view, by: str = "origin") -> list[float] | None:

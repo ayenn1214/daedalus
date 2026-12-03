@@ -600,7 +600,9 @@ def save_2d(doc, drawing: Drawing, path, sheet=None, **kw):
     if ext == ".dwg":
         return write_dwg(doc, drawing, path, sheet, kw.get("version", "R2018"))
     if ext == ".pdf":
-        return render.export_pdf(doc, drawing, path, [sheet] if sheet else None)
+        return render.export_pdf(doc, drawing, path, [sheet] if sheet else None,
+                                 print_scale=kw.get("print_scale"), paper=kw.get("paper"),
+                                 landscape=kw.get("landscape", True))
     if ext == ".svg":
         return render.export_svg(doc, drawing, path, sheet)
     if ext == ".png":

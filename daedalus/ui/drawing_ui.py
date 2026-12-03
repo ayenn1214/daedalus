@@ -1198,6 +1198,11 @@ class DrawingPage(QWidget):
             am.addAction(lab + "…", lambda d_=dirn, b_=by: self.align_view(d_, b_))
         m.addSeparator()
         m.addAction("Add revision…", self.add_revision)
+        try:
+            from .drawing31_ui import extend
+            extend(self, m)
+        except Exception as e:  # noqa: BLE001
+            self.status.emit(f"Drawing tools: {e}")
         m.addSeparator()
         m.addAction("View properties…", lambda: self.edit_view(self.canvas.sel[1]) if self.canvas.sel and
                     self.canvas.sel[0] == "view" else self.status.emit("Select a view first"))

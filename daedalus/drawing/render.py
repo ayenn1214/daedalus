@@ -24,6 +24,10 @@ from .practice import EDITABLE as TITLE_FIELDS  # noqa: E402  title block fields
 
 def _xf(p, view):
     s = view["scale"]
+    rot = view.get("rotate")
+    if rot:
+        c, sn = math.cos(math.radians(rot)), math.sin(math.radians(rot))
+        p = (p[0] * c - p[1] * sn, p[0] * sn + p[1] * c)
     return [view["x"] + p[0] * s, view["y"] + p[1] * s]
 
 
@@ -38,6 +42,8 @@ def transform(prim, view):
         q["pts"] = [_xf(p, view) for p in prim["pts"]]
     elif t in ("circle", "arc"):
         q["c"], q["r"] = _xf(prim["c"], view), prim["r"] * s
+        if t == "arc" and view.get("rotate"):
+            q["a0"], q["a1"] = prim["a0"] + view["rotate"], prim["a1"] + view["rotate"]
     elif t == "text":
         q["p"] = _xf(prim["p"], view)
     elif t == "hatch":
@@ -452,11 +458,19 @@ def flatten(doc, drawing: Drawing, sheet: Sheet, include_views=True):
     for v in sheet.views if include_views else []:
         if "_prims" not in v or "scale" not in v:
             continue
+        vp = []
         for p in v.get("_prims", []):
             q = transform(p, v)
             q.setdefault("layer", LAYER_OF.get(q.get("style", "visible"), "0"))
             q["view"] = v["id"]
-            out.append(q)
+            vp.append(q)
+        for p in v.get("_alt", []):                      # alternate position: phantom lines
+            q = transform(p, v)
+            q.update(style="phantom", layer="PHANTOM", view=v["id"])
+            vp.append(q)
+        if v.get("crop") and len(v["crop"]) >= 3:
+            vp = crop_prims(vp, [_xf(c, v) for c in v["crop"]])
+        out += vp
         for p in v.get("_auto", []):
             q = transform(p, v)
             q.setdefault("layer", "DIM" if q["t"] == "dim" else LAYER_OF.get(q.get("style", "thin"), "0"))
@@ -490,10 +504,16 @@ def flatten(doc, drawing: Drawing, sheet: Sheet, include_views=True):
                                  dt.get("name", "B"), 5, "left", "TEXT"))
         if drawing.options.balloons and v.get("balloons"):
             from .views import balloons
-            for i, b in enumerate(balloons(doc, sheet, v)):
+            bl = balloons(doc, sheet, v)
+            lay = v.get("balloon_layout")
+            spots = balloon_spots(v, [_xf(b["p"], v) for b in bl], lay) if lay and lay != "auto" else None
+            for i, b in enumerate(bl):
                 p = _xf(b["p"], v)
-                ang = math.radians(30 + 37 * i)
-                at = [p[0] + 18 * math.cos(ang), p[1] + 18 * math.sin(ang)]
+                if spots:
+                    at = spots[i]
+                else:
+                    ang = math.radians(30 + 37 * i)
+                    at = [p[0] + 18 * math.cos(ang), p[1] + 18 * math.sin(ang)]
                 out.append({"t": "balloon", "p": p, "at": at, "text": str(b["item"]), "style": "dim", "layer": "DIM"})
         if v.get("weld_symbols"):
             from .views import weld_marks
@@ -523,6 +543,97 @@ def flatten(doc, drawing: Drawing, sheet: Sheet, include_views=True):
         if q["t"] == "dim" and "_unit" not in q:
             q["_unit"] = q.get("unit") or (1.0 / scale_factor(sheet.scale) if sheet.dims()[0] else 1.0)
         out.append(q)
+    return out
+
+
+def balloon_spots(v, pts, layout):
+    """Balloon positions around a view: square (on a box around it), circle, or a row top / bottom / left / right,
+    each balloon matched to the nearest free spot so leaders don't cross much."""
+    if not pts:
+        return []
+    x0, y0, x1, y1 = v.get("_bbox", (0, 0, 0, 0))
+    a, b = _xf((x0, y0), v), _xf((x1, y1), v)
+    lo_x, hi_x, lo_y, hi_y = min(a[0], b[0]) - 14, max(a[0], b[0]) + 14, min(a[1], b[1]) - 14, max(a[1], b[1]) + 14
+    cx, cy = (lo_x + hi_x) / 2, (lo_y + hi_y) / 2
+    n = len(pts)
+    if layout == "circle":
+        R = max(hi_x - lo_x, hi_y - lo_y) / 2
+        order = sorted(range(n), key=lambda i: math.atan2(pts[i][1] - cy, pts[i][0] - cx))
+        out = [None] * n
+        for k, i in enumerate(order):
+            ang = math.atan2(pts[i][1] - cy, pts[i][0] - cx)
+            out[i] = [cx + R * math.cos(ang), cy + R * math.sin(ang)]
+        return out
+    if layout in ("top", "bottom", "left", "right"):
+        horiz = layout in ("top", "bottom")
+        key = (lambda i: pts[i][0]) if horiz else (lambda i: pts[i][1])
+        order = sorted(range(n), key=key)
+        out = [None] * n
+        for k, i in enumerate(order):
+            t = (k + 0.5) / n
+            if horiz:
+                out[i] = [lo_x + (hi_x - lo_x) * t, hi_y if layout == "top" else lo_y]
+            else:
+                out[i] = [lo_x if layout == "left" else hi_x, lo_y + (hi_y - lo_y) * t]
+        return out
+    # square: project each onto the nearest side of the box, then spread along it
+    out = []
+    for p in pts:
+        d = {"l": p[0] - lo_x, "r": hi_x - p[0], "b": p[1] - lo_y, "t": hi_y - p[1]}
+        side = min(d, key=d.get)
+        out.append([lo_x if side == "l" else hi_x if side == "r" else p[0],
+                    lo_y if side == "b" else hi_y if side == "t" else p[1]])
+    for i in range(n):                                  # nudge apart balloons that land on top of each other
+        for j in range(i):
+            if math.hypot(out[i][0] - out[j][0], out[i][1] - out[j][1]) < 9:
+                if out[i][1] in (lo_y, hi_y):
+                    out[i][0] += 9
+                else:
+                    out[i][1] += 9
+    return out
+
+
+def crop_prims(prims, poly):
+    """Keep only what lies inside a closed polygon (crop view): lines / polys / arcs / circles are cut at it."""
+    from shapely.geometry import LineString, Point, Polygon
+    P = Polygon(poly)
+    out = []
+
+    def keep_lines(coords, src):
+        g = LineString(coords).intersection(P)
+        parts = getattr(g, "geoms", [g])
+        for part in parts:
+            if part.is_empty or part.geom_type != "LineString":
+                continue
+            c = [list(xy) for xy in part.coords]
+            if len(c) == 2:
+                out.append({**{k: v for k, v in src.items() if k not in ("a", "b", "pts", "c", "r", "a0", "a1")},
+                            "t": "line", "a": c[0], "b": c[1]})
+            else:
+                out.append({**{k: v for k, v in src.items() if k not in ("a", "b", "pts", "c", "r", "a0", "a1")},
+                            "t": "poly", "pts": c, "closed": False})
+    for p in prims:
+        t = p["t"]
+        if t == "line":
+            keep_lines([p["a"], p["b"]], p)
+        elif t == "poly":
+            pts = p["pts"] + ([p["pts"][0]] if p.get("closed") else [])
+            keep_lines(pts, p)
+        elif t in ("circle", "arc"):
+            a0, a1 = (0.0, 360.0) if t == "circle" else (p["a0"], p["a1"] if p["a1"] > p["a0"] else p["a1"] + 360)
+            n = max(12, int((a1 - a0) / 5))
+            pts = [[p["c"][0] + p["r"] * math.cos(math.radians(a0 + (a1 - a0) * i / n)),
+                    p["c"][1] + p["r"] * math.sin(math.radians(a0 + (a1 - a0) * i / n))] for i in range(n + 1)]
+            if P.contains(LineString(pts)):
+                out.append(p)
+            else:
+                keep_lines(pts, p)
+        elif t in ("text", "balloon", "dim"):
+            q = p.get("p") or p.get("at") or p.get("p1")
+            if q is None or P.contains(Point(q)):
+                out.append(p)
+        else:
+            out.append(p)
     return out
 
 
@@ -566,12 +677,24 @@ def explode(prims, opts):
     """Replace dims and balloons with plain geometry."""
     out = []
     from .annot import explode_v28
+    from . import annot31 as A31
     for p in prims:
         v28 = explode_v28(p, opts) if p["t"] in ("gdt", "datum", "finish") else None
+        if v28 is None and p["t"] in A31.NEW_TYPES:
+            v28 = A31.explode31(p, opts)
         if v28 is not None:
             out += v28
         elif p["t"] == "dim":
-            out += explode_dim(p, opts)
+            d31 = A31.explode_dim31(p, opts) if p.get("kind") in ("chamfer", "arc") else None
+            got = d31 if d31 is not None else explode_dim(p, opts)
+            if p.get("inspect"):
+                tx = next((g for g in got if g["t"] == "text"), None)
+                if tx is not None:
+                    got = got + A31.inspection_frame(tx, p["inspect"])
+            out += got
+        elif p["t"] == "balloon" and (p.get("shape") or p.get("stack") or p.get("qty") or p.get("leader")
+                                      or p.get("lower") is not None):
+            out += A31.explode_balloon(p, opts)
         elif p["t"] == "balloon":
             p0, at = p["p"], p["at"]
             r = 4.0
@@ -805,8 +928,11 @@ def _page_extents(doc, drawing, sheet, prims):
     return x0 - pad, y0 - pad, x1 + pad, y1 + pad
 
 
-def export_pdf(doc, drawing: Drawing, path, sheets=None):
-    """Vector PDF, one page per sheet, true scale."""
+def export_pdf(doc, drawing: Drawing, path, sheets=None, print_scale=None, paper=None, landscape=True):
+    """Vector PDF, one page per sheet, true scale. print_scale (1.0 = 1:1, 0.5 = half size, 'fit') prints onto
+    paper (a sheet size name like 'A4' / 'Letter (A)'), tiled over several pages when it doesn't fit."""
+    if print_scale is not None or paper:
+        return export_pdf_scaled(doc, drawing, path, sheets, print_scale or 1.0, paper, landscape)
     _ensure_app()
     from PySide6.QtCore import QMarginsF, QSizeF
     from PySide6.QtGui import QPageLayout, QPageSize, QPainter, QPdfWriter
@@ -827,6 +953,50 @@ def export_pdf(doc, drawing: Drawing, path, sheets=None):
             w.newPage()
         k = 1200 / 25.4
         paint(painter, prims, drawing.options, k=k, ox=-x0 * k, oy=y1 * k, screen=False, layers=sh.layers)
+    if painter:
+        painter.end()
+    return str(path)
+
+
+def export_pdf_scaled(doc, drawing, path, sheets=None, print_scale=1.0, paper=None, landscape=True):
+    _ensure_app()
+    from PySide6.QtCore import QMarginsF, QSizeF
+    from PySide6.QtGui import QPageLayout, QPageSize, QPainter, QPdfWriter
+    from .model import SHEETS
+    w = QPdfWriter(str(path))
+    w.setResolution(1200)
+    w.setTitle(drawing.name)
+    w.setCreator("Daedalus")
+    painter = None
+    first = True
+    k = 1200 / 25.4
+    tiles = 0
+    for sh in sheets or drawing.sheets:
+        prims = sheet_prims(doc, drawing, sh)
+        x0, y0, x1, y1 = _page_extents(doc, drawing, sh, prims)
+        pw, ph = SHEETS.get(paper or sh.size, (x1 - x0, y1 - y0)) if paper or sh.size in SHEETS else (x1 - x0, y1 - y0)
+        if not pw:
+            pw, ph = x1 - x0, y1 - y0
+        if not landscape:
+            pw, ph = min(pw, ph), max(pw, ph)
+        f = min(pw / (x1 - x0), ph / (y1 - y0)) if print_scale == "fit" else float(print_scale)
+        W, H = (x1 - x0) * f, (y1 - y0) * f
+        nx, ny = max(1, math.ceil(W / pw - 1e-6)), max(1, math.ceil(H / ph - 1e-6))
+        for j in range(ny):
+            for i in range(nx):
+                size = QPageSize(QSizeF(pw, ph), QPageSize.Millimeter, f"{sh.name} {i + 1},{j + 1}", QPageSize.ExactMatch)
+                w.setPageLayout(QPageLayout(size, QPageLayout.Portrait, QMarginsF(0, 0, 0, 0)))
+                if first:
+                    painter = QPainter(w)
+                    first = False
+                else:
+                    w.newPage()
+                kk = k * f
+                painter.save()
+                paint(painter, prims, drawing.options, k=kk, ox=-x0 * kk - i * pw * k, oy=y1 * kk - j * ph * k,
+                      screen=False, layers=sh.layers)
+                painter.restore()
+                tiles += 1
     if painter:
         painter.end()
     return str(path)
