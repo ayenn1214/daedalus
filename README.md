@@ -9,7 +9,7 @@ Parametric desktop CAD with an AI modelling copilot.<br>
 Python · Qt (PySide6) · OpenCASCADE (build123d / OCP) · VTK
 </p>
 
-<p align="center"><b>v3.0.47</b> · Windows (also runs on Linux/macOS) · <a href="#version-history">Version history</a></p>
+<p align="center"><b>v3.1.0</b> · Windows (also runs on Linux/macOS) · <a href="#version-history">Version history</a></p>
 
 <p align="center"><img src="docs/screenshot.png" width="860" alt="Daedalus main window"></p>
 
@@ -30,7 +30,7 @@ settings are migrated on first launch.
 | | |
 |---|---|
 | 🤖 **AI copilot (Icarus)** | Describe a part and Icarus builds it with the same feature tools you use, as editable history. Runs free on local Ollama (any model), on GPT, LM Studio and other OpenAI-compatible servers, on Claude, or on your own Claude, ChatGPT or Gemini plan. One prompt is one undo step. Reads photos, drawings, PDFs and spreadsheets. |
-| 💬 **Claude Desktop, ChatGPT & more** | Claude Desktop, ChatGPT desktop / Codex, Gemini CLI, LM Studio, Cursor and VS Code get all 173 Daedalus tools and work in your open window — and, with CAD Link open, in SolidWorks, Fusion, Inventor, Solid Edge or Rhino, moving parts and BOMs between them and DIMS. |
+| 💬 **Claude Desktop, ChatGPT & more** | Claude Desktop, ChatGPT desktop / Codex, Gemini CLI, LM Studio, Cursor and VS Code get all 182 Daedalus tools and work in your open window — and, with CAD Link open, in SolidWorks, Fusion, Inventor, Solid Edge or Rhino, moving parts and BOMs between them and DIMS. |
 | 📐 **Full parametric modelling** | Constrained sketches, 3D sketches, 40+ feature types, configurations and equations, surfaces, sheet metal with flat patterns. |
 | 🏗️ **Frames and HSS** | Frames along a 3D sketch; the HSS builder covers AISC, CSA and EN sizes or any custom size; section properties; cut lists with weights. |
 | ⚙️ **Assemblies that move** | Standard, advanced and mechanical mates (gear, rack, screw, cam, slot), subassemblies, and MuJoCo physics with motors, springs and contact. |
@@ -770,6 +770,7 @@ Daedalus's own. No SolidWorks code, icons, assets or trade dress are used — do
 
 | Version | Highlights |
 |---|---|
+| **3.1.0** | Weldments: pierce points, custom profiles, per-corner mitre / butt, simple and coped trims, end-cap options, polygonal gussets, weld beads with symbols and weld table, cut-list editor, As Welded / As Machined · Assemblies (new Assembly menu): display states, visualization, hole / sketch / curve / chain patterns, collision moves, clearance and hole-alignment checks, MateXpert, new mates, copy with mates, replace, external references, Mate Controller, mate references, advanced selection, large-assembly mode, envelopes, smart fasteners, assembly cuts · Configurations (new Configure menu): derived configurations, design-table editor with Excel, Configuration Publisher, Defeature, SpeedPak, BOM types, sensors, templates, Pack and Go · Interface: tree folders / tags / freeze bar, command search, S bar, gestures, linked views, lasso and vertex select, video recording, appearances and decals, zebra and curvature · Drawings: hole / bend / design tables, weld symbols, datum targets, revision clouds, balloon stacks, crop / rotate / relative / alternate views, print to scale |
 | **3.0.47** | DIMS Mobile: the phone / tablet app (Home, Parts with scanning, Build with kits, Buy with reorder / receive / purchase orders, Chat) with binning (bins, bin counts, put-away of received orders) — served from your PC over Wi-Fi (Tools ▸ Shop floor ▸ DIMS Mobile on your phone) or GitHub Pages · Drawings: Dimension all (ordinate dimensions to every feature, radius / slot / hole callouts, centre lines) · Fix: arcs inflated a view's overall dimensions · DIMS speed on large inventories (duplicate check, tables build rows as you scroll) · Windows installer and Daedalus.exe (release workflow) |
 | **3.0.46** | Plugins: Python plugins (folder or pip) add commands, ribbon buttons, features, importers / exporters, DIMS reports, AI tools and event handlers; Tools ▸ Plugins manager with a crash guard; --new-plugin scaffold · Macro recorder and Python console · Onshape, KeyCreator, Mastercam hand-off, SolidWorks PDM / Autodesk Vault · CNC machines (Fanuc FOCAS, LinuxCNC, DNC) with status into production · 3D printing (slicers, OctoPrint / Moonraker) · Zebra / Brother QR labels · Digi-Key and Mouser APIs, vendor price files · shipment tracking (UPS, FedEx, Canada Post) · Uninstall (Help ▸ Uninstall Daedalus…, --uninstall) · Fix: PO PDF company block no longer overlaps the Vendor / Ship To boxes |
 | **3.0.45** | Fix: the cryptography package is now a requirement (McMaster-Carr client certificates; GitHub test runs pass again) — existing installs get it with this update · Catalog lookup says to run Setup check if it's missing |
