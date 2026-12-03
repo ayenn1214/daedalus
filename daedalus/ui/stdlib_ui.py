@@ -792,8 +792,9 @@ class StandardLibraryDialog(QDialog):
             return
         rows = st["parts"]
         if rows:
+            linked = f" <span style='color:{theme.OK}'>linked</span>"
             body = "".join(
-                f"<tr><td><b>{e(r['name'])}</b>{' <span style=\'color:%s\'>linked</span>' % theme.OK if r['linked'] else ''}"
+                f"<tr><td><b>{e(r['name'])}</b>{linked if r['linked'] else ''}"
                 f"<br><span style='color:{theme.MUTED}'>{e(r['partNumber'])}</span></td>"
                 f"<td style='padding-left:12px;color:{theme.ERROR if r['low'] else theme.TEXT}'>{r['stock']:g} {e(r['unit'])}"
                 f"{' · LOW' if r['low'] else ''}<br><span style='color:{theme.MUTED}'>reorder at {r['reorderPoint']:g}"

@@ -394,7 +394,8 @@ class Config31Mixin:
                 if previews:
                     try:
                         Path(previews).mkdir(parents=True, exist_ok=True)
-                        p = Path(previews) / f"{re.sub(r'[^\w\-]', '_', n)}.png"
+                        safe = re.sub(r"[^\w\-]", "_", n)
+                        p = Path(previews) / f"{safe}.png"
                         self.export_preview(p, size)
                         row["preview"] = str(p)
                     except Exception as e:  # noqa: BLE001
