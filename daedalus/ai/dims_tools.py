@@ -175,9 +175,11 @@ DIMS_TOOLS = [
                                                        "reason": _S}}},
     {"name": "dims_project_edit",
      "description": "Create a project or set its units (Total Qty Needed); allocate parts to it with qty per unit "
-                    "(qty 0 removes) — only when the user asks.",
+                    "(qty 0 removes); archive it; or delete it (delete true) — with delete_parts true its parts and "
+                    "sub-components that no other project or kept part uses go too (preview true lists them "
+                    "without deleting). Only when the user asks.",
      "input_schema": {"type": "object", "properties": {
-         "project": _S, "units": _N, "archived": _B,
+         "project": _S, "units": _N, "archived": _B, "delete": _B, "delete_parts": _B, "preview": _B,
          "allocate": {"type": "array", "items": {"type": "object", "properties": {"part": _S, "qty": _N}}}},
          "required": ["project"]}},
     {"name": "dims_production_order",
@@ -1140,6 +1142,19 @@ class DimsToolExecutor:
 
     def _dims_project_edit(self, a):
         inv = self.inv
+        if a.get("delete") or a.get("preview"):
+            pr = self.find_project(a["project"])
+            plan = inv.project_removal_plan(pr["id"])
+            info = {"project": pr["name"],
+                    "parts_deleted" if not a.get("preview") else "parts_that_would_go":
+                        [p.get("partNumber") or p["name"] for p in plan["delete"]] if a.get("delete_parts") or
+                        a.get("preview") else [],
+                    "parts_kept": [{"part": p.get("partNumber") or p["name"], "why": why} for p, why in plan["keep"]]}
+            if a.get("preview") and not a.get("delete"):
+                return _j({"ok": True, "preview": True, **info})
+            inv.delete_project(pr["id"], with_parts=bool(a.get("delete_parts")))
+            self._commit(f"Project {pr['name']} deleted")
+            return _j({"ok": True, "deleted": True, **info})
         pr = self.find_project(a["project"], create=True)
         if a.get("units") is not None:
             pr["totalQtyNeeded"] = float(a["units"])

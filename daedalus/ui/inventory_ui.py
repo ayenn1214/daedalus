@@ -1247,7 +1247,8 @@ class InventoryPage(QWidget):
                              "Parts list: MFG parts as a hierarchy, fasteners and purchased parts — copy or "
                              "export to Excel"),
                       _small("Edit", lambda _=False, i=pr["id"]: self.edit_project(i)),
-                      _small("Archive", lambda _=False, i=pr["id"]: self.archive(i, True))):
+                      _small("Archive", lambda _=False, i=pr["id"]: self.archive(i, True)),
+                      _small("Delete", lambda _=False, i=pr["id"]: self.delete_project(i), danger=True)):
                 hdr.addWidget(b)
             v.addLayout(hdr)
             if pr["id"] in self.collapsed:
@@ -1845,13 +1846,29 @@ class InventoryPage(QWidget):
         self.commit("Archived — see Archived below" if on else "Unarchived")
 
     def delete_project(self, pid):
+        """Delete a project — optionally with its parts and sub-components that no other project uses."""
+        from PySide6.QtWidgets import QCheckBox
         pr = self.inv.project(pid)
-        n = len(self.inv.parts_for_project(pid))
-        if QMessageBox.question(self, "Delete project", f"Permanently delete project “{pr['name']}”?"
-                                + (f" It will be unassigned from {n} part(s)." if n else "")
-                                + " This cannot be undone.") == QMessageBox.Yes:
-            self.inv.delete_project(pid)
-            self.commit("Project deleted")
+        plan = self.inv.project_removal_plan(pid)
+        n_on = len(plan["delete"]) + len(plan["keep"])
+        box = QMessageBox(QMessageBox.Warning, "Delete project",
+                          f"Permanently delete project “{pr['name']}”?" +
+                          (f" Its {n_on} part(s) are unassigned from it." if n_on else "") +
+                          " This cannot be undone.", QMessageBox.Yes | QMessageBox.No, self)
+        cb = None
+        if plan["delete"]:
+            cb = QCheckBox(f"Also delete its {len(plan['delete'])} part(s) and sub-components from DIMS"
+                           + (f" — {len(plan['keep'])} kept (used elsewhere)" if plan["keep"] else ""))
+            box.setCheckBox(cb)
+            names = [p.get("partNumber") or p["name"] for p in plan["delete"]]
+            kept = [f"{p.get('partNumber') or p['name']} — {why}" for p, why in plan["keep"]]
+            box.setDetailedText("Deleted with the project:\n  " + "\n  ".join(names) +
+                                ("\n\nKept:\n  " + "\n  ".join(kept) if kept else ""))
+        box.setDefaultButton(QMessageBox.No)
+        if box.exec() != QMessageBox.Yes:
+            return
+        gone = self.inv.delete_project(pid, with_parts=bool(cb and cb.isChecked()))
+        self.commit("Project deleted" + (f" with {len(gone)} part(s)" if gone else ""))
 
     def add_parts_to_project(self, pid):
         d = D.AddPartsToProjectDialog(self.inv, pid, self)

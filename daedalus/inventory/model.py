@@ -731,10 +731,49 @@ class Inventory:
                 n += 1
         return clone, n
 
-    def delete_project(self, pid):
+    def project_removal_plan(self, pid) -> dict:
+        """What deleting a project with its parts would remove: every part on it — assigned directly or inside
+        the BOM of one that is, any depth — except parts also on another project (or one of its options) and
+        parts used in the BOM of a part that stays. Returns {"delete": [parts], "keep": [(part, reason)]}."""
+        from .configs import option_parts
+        mine = [p for p in self.parts if self.in_project(p, pid)]
+        others = {pr["id"]: pr for pr in self.projects if pr["id"] != pid}
+        in_other_opts = set().union(*[option_parts(pr) for pr in others.values()]) if others else set()
+        keep: dict = {}
+        for p in mine:
+            other = [self.project_name(x) for x in self.project_ids(p) if x != pid and x in others]
+            if other:
+                keep[p["id"]] = (p, "also on " + ", ".join(other))
+            elif p["id"] in in_other_opts:
+                keep[p["id"]] = (p, "in another project's options")
+        doomed = {p["id"] for p in mine if p["id"] not in keep}
+        changed = True
+        while changed:                                   # a part used by a part that stays has to stay too
+            changed = False
+            for q in self.parts:
+                if q["id"] in doomed:
+                    continue
+                for c in q.get("components") or []:
+                    k = c.get("partId")
+                    if k in doomed:
+                        doomed.discard(k)
+                        part = self.part(k)
+                        keep[k] = (part, f"used in {q.get('partNumber') or q['name']}")
+                        changed = True
+        return {"delete": [p for p in mine if p["id"] in doomed], "keep": list(keep.values())}
+
+    def delete_project(self, pid, with_parts: bool = False) -> list:
+        """Delete a project; with_parts also deletes its parts and sub-components that nothing else uses
+        (see project_removal_plan). Returns the deleted parts."""
+        gone = self.project_removal_plan(pid)["delete"] if with_parts else []
         self.projects = [p for p in self.projects if p["id"] != pid]
         for p in self.parts:
             self.unassign(p, pid)
+        for p in gone:
+            self.delete_part(p["id"])
+        if hasattr(self, "_memo") and self._memo is not None:
+            self._memo.clear()
+        return gone
 
     def move_project(self, pid, delta):
         lst = self.active_projects()
