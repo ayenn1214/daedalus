@@ -18,3 +18,4 @@ pypdf>=4.0
 reportlab>=4.0
 cryptography>=42.0        # McMaster-Carr API client certificate (.pfx)
 Pillow>=10.0
+matplotlib>=3.7          # configuration previews, shaded drawing views, lasso select
