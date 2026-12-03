@@ -47,7 +47,7 @@ def test_outside_edge_both_sides_and_cosmetic_groove():
     bb = nb.bounding_box()
     assert bb.min.Y == pytest.approx(-11) and bb.max.Y == pytest.approx(11) and bb.min.Z == pytest.approx(10)
     v = nb.volume
-    d.add("edge_weld", {"edges": "at(0,-5,90)", "type": "v", "size": 8, "angle": 60})
+    d.add("edge_weld", {"edges": "at(0,-5,90)", "type": "flare_v", "size": 8})
     assert not d.result.errors and d.result.bodies[d.active_object].volume == pytest.approx(v)
 
 
@@ -115,3 +115,41 @@ def test_dialog(qapp):
     dlg._suggest()
     assert dlg.w["size"].value() == 5
     dlg.preview.grab()
+
+
+def _plate():
+    d = Document()
+    d.add("sketch", {"plane": "XY", "entities": [{"type": "rect", "x": -50, "y": 0, "w": 100, "h": 200}]})
+    d.add("extrude", {"sketch": "Sketch1", "depth": 12})
+    return d, d.result.bodies[d.active_object]
+
+
+def test_groove_prep_and_bead():
+    import math
+    d, b = _plate()
+    f = d.add("edge_weld", {"edges": "at(0,0,12)", "type": "v", "size": 12, "angle": 60, "root": 2, "show": "prep"})
+    nb = d.result.bodies[d.active_object]
+    assert not d.result.errors and nb.volume - b.volume == pytest.approx(-0.5 * 144 * math.tan(math.radians(30)) * 200,
+                                                                         rel=0.03)
+    d.edit(f.name, {"show": "welded", "contour": "flush"})
+    nb = d.result.bodies[d.active_object]
+    assert nb.bounding_box().max.Z == pytest.approx(12) and nb.bounding_box().max.X == pytest.approx(2 + 12 * math.tan(
+        math.radians(30)), abs=0.05)
+    d.edit(f.name, {"contour": "none"})
+    assert d.result.bodies[d.active_object].bounding_box().max.Z > 13.5           # crown
+    d.edit(f.name, {"type": "square", "melt_thru": True})
+    assert d.result.bodies[d.active_object].bounding_box().min.Z < -0.5           # root reinforcement
+    d.edit(f.name, {"type": "bevel", "side": "both", "size": 6, "melt_thru": False, "show": "prep"})
+    assert not d.result.errors and d.result.bodies[d.active_object].volume < b.volume - 2 * 0.5 * 36 * 200 * 0.5
+
+
+def test_fillet_contour_and_groove_on_inside_corner():
+    d = Document()
+    b = tee(d)
+    f = d.add("edge_weld", {"edges": "at(0,5,10)", "size": 6, "contour": "convex"})
+    v_convex = d.result.bodies[d.active_object].volume - b.volume
+    d.edit(f.name, {"contour": "concave"})
+    v_concave = d.result.bodies[d.active_object].volume - b.volume
+    assert v_convex > 18 * 200 > v_concave
+    d.edit(f.name, {"type": "v"})
+    assert "outside edge" in d.result.errors[f.name]

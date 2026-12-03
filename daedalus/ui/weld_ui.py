@@ -254,15 +254,22 @@ class WeldDialog(QDialog):
             self.edges.setPlaceholderText("Pick edges in the 3D view first, or type a selector")
             self.edges.editingFinished.connect(self._refresh_info)
             self._watch(self.edges, "edges")
-            self.solid = QCheckBox("Model fillet beads as solids")
+            self.solid = QCheckBox("Model the weld (bead, joint prep, crown)")
             self.solid.setChecked(bool(extra.get("solid", True)))
             self._watch(self.solid, "solid")
+            self.solid.toggled.connect(self._changed)
             self.flip = QCheckBox("Flip (outside edge: swap climb and seat faces)")
             self.flip.setChecked(bool(extra.get("flip", False)))
             self.flip.toggled.connect(self._refresh_info)
             self._watch(self.flip, "flip")
             fl.addRow("Edges", self.edges)
+            self.show_cb = QComboBox()
+            self.show_cb.addItem("Welded — bead with contour / crown", "welded")
+            self.show_cb.addItem("Joint prep — material removed, before welding", "prep")
+            self.show_cb.setCurrentIndex(max(0, self.show_cb.findData(extra.get("show", "welded"))))
+            self._watch(self.show_cb, "show")
             fl.addRow(self.solid)
+            fl.addRow("Show", self.show_cb)
             fl.addRow(self.flip)
             lv.addWidget(g)
         lv.addStretch(1)
@@ -381,7 +388,8 @@ class WeldDialog(QDialog):
     def values(self) -> dict:
         v = self.spec()
         if self.mode == "feature":
-            v.update(edges=self.edges.text().strip(), solid=self.solid.isChecked(), flip=self.flip.isChecked())
+            v.update(edges=self.edges.text().strip(), solid=self.solid.isChecked(), flip=self.flip.isChecked(),
+                     show=self.show_cb.currentData())
         return v
 
     def _refresh_info(self):
@@ -448,8 +456,10 @@ class WeldDialog(QDialog):
         self.stagger.setEnabled(s["side"] == "both" and s["pitch"] > 0)
         self.flags["melt_thru"].setEnabled(s["side"] != "both")
         if self.mode == "feature":
-            self.solid.setEnabled(k == "fillet")
-            self.flip.setEnabled(k == "fillet")
+            modelled = k == "fillet" or k in ("square", "v", "bevel", "u", "j")
+            self.solid.setEnabled(modelled)
+            self.flip.setEnabled(modelled)
+            self.show_cb.setEnabled(modelled and self.solid.isChecked() and k != "fillet")
         self.preview.set_spec(s)
         self.callout.setText(W.call_out(s))
         warn = []
@@ -458,6 +468,8 @@ class WeldDialog(QDialog):
             warn.append(f"Fillet {s['size']:g} is larger than the {t:g} mm plate.")
         if k == "fillet" and t and s["size"] < W.min_fillet(t) - 1e-6:
             warn.append(f"Below the AWS D1.1 minimum ({W.min_fillet(t):g} mm) for {t:g} mm plate.")
+        if fam == "groove" and "inside" in self.info.get("kinds", []):
+            warn.append("Groove welds go on an outside edge (the plate end at a butt joint); pick that edge, or use a fillet.")
         if s["pitch"] and s["length"] and s["pitch"] < s["length"]:
             warn.append("Pitch is shorter than the segment length.")
         if s["pitch"] and not s["length"]:
@@ -476,7 +488,7 @@ class WeldDialog(QDialog):
 
 
 def feature_params(v: dict) -> dict:
-    keys = set(W.default_spec()) | {"edges", "solid", "flip"}
+    keys = set(W.default_spec()) | {"edges", "solid", "flip", "show"}
     return {k: v[k] for k in keys if k in v}
 
 

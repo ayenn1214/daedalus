@@ -858,27 +858,108 @@ def _segments(L, length, pitch, offset=0.0):
     return out or [((L - length) / 2, (L + length) / 2)]
 
 
-def _bead(body, edge, faces, s1, s2, a, b, flip):
-    """Solid fillet bead along edge from distance a to b."""
+def _along(edge, pts, a, b, t):
+    """Profile points (at distance a) carried along the edge from a to b."""
     from build123d import Solid
-    L = edge.length
-    u0, u1 = a / L, b / L
-    P, t, (da, db), conc, _c, _s = _edge_frame(body, edge, faces, u0, flip)
-    emb = 0.02 * min(s1, s2)
-    base = P - (da + db) * emb if conc else P - db * emb
-    prof = Face(Wire.make_polygon([base, P + da * s1, P + db * s2], close=True))
+    prof = Face(Wire.make_polygon(pts, close=True))
     if edge.geom_type.name == "LINE":
         return Solid.extrude(prof, t * (b - a))
+    L = edge.length
+    u0, u1 = a / L, b / L
     seg = edge.trim(u0, u1) if (u0 > 1e-9 or u1 < 1 - 1e-9) else edge
     return sweep(prof, path=Wire([seg]))
+
+
+def _bulge(A, B, out, sag, n=6):
+    """Points strictly between A and B on a parabola bowed by `sag` along `out`."""
+    return [A + (B - A) * (i / n) + out * (sag * 4 * (i / n) * (1 - i / n)) for i in range(1, n)]
+
+
+def _contour_sag(contour, width):
+    return {"convex": 0.12, "concave": -0.12}.get(contour or "none", 0.0) * width
+
+
+def _bead(body, edge, faces, s1, s2, a, b, flip, contour="none"):
+    """Solid fillet bead along edge from distance a to b; the weld face follows the contour."""
+    L = edge.length
+    P, t, (da, db), conc, _c, _s = _edge_frame(body, edge, faces, a / L, flip)
+    emb = 0.02 * min(s1, s2)
+    base = P - (da + db) * emb if conc else P - db * emb
+    A, B = P + da * s1, P + db * s2
+    h = B - A
+    o = (da + db) - h * ((da + db).dot(h) / h.dot(h))
+    o = o.normalized() if o.length > 1e-9 else o
+    return _along(edge, [base, A] + _bulge(A, B, o, _contour_sag(contour, h.length)) + [B], a, b, t)
+
+
+GROOVE_SOLID = ("square", "v", "bevel", "u", "j")
+
+
+def _groove(body, edge, faces, p, a, b, depth, flip):
+    """Groove weld along an outside edge (plate end at a butt joint). The larger face is the weld face S, the
+    smaller the joint face J. Returns (prep cut tool, welded bead tool)."""
+    L = edge.length
+    P = edge.position_at(a / L)
+    t = edge.tangent_at(a / L).normalized()
+    f1, f2 = faces[0], faces[1]
+    S, J = (f1, f2) if f1.area >= f2.area else (f2, f1)
+    if flip:
+        S, J = J, S
+    nS, nJ = S.normal_at(P).normalized(), J.normal_at(P).normalized()
+    dS, dJ = _into(S, P, t, nS), _into(J, P, t, nJ)
+    T = _plate_thickness(body, S) or depth or 10.0
+    k = p["type"]
+    D = min(depth or T, T)
+    ang = math.radians(float(p.get("angle") or 0))
+    half = ang / 2 if k in ("v", "u") else ang
+    if k in ("u", "j") and not ang:
+        half = math.radians(10)
+    w = 0.0 if k == "square" else D * math.tan(min(half, math.radians(80)))
+    root = float(p.get("root") or 0)
+    r0 = min(D / 3, 3.0) if k in ("u", "j") else 0.0
+    e = 0.05
+    # this plate's prepared face, top → root
+    side = [P + dS * w]
+    if r0:
+        Cc = P + dJ * (D - r0)
+        side.append(Cc + dS * r0)
+        side += [Cc + dS * (r0 * math.cos(q)) + dJ * (r0 * math.sin(q))
+                 for q in (math.pi / 2 * i / 6 for i in range(1, 6))]
+    side.append(P + dJ * D)
+    prep = None
+    if k != "square":
+        prep = _along(edge, [P + nS * e + nJ * e, P + dS * w + nS * e] + side[1:-1] + [P + dJ * D + nJ * e],
+                      a, b, t)
+    # the mating plate's face: mirrored prep for V / U, square for bevel / J / square
+    mirror = [P + nJ * root + (-dS) * (q - P).dot(dS) + dJ * (q - P).dot(dJ)
+              for q in side] if k in ("v", "u") else [P + nJ * root, P + dJ * D + nJ * root]
+    if k not in ("v", "u"):
+        mirror = mirror[::-1]
+    contour = p.get("contour") or "none"
+    toe = 0.0 if contour in ("flush", "concave") else min(1.5, 0.15 * D + 0.5)
+    TL = P + dS * (w + toe)
+    TR = mirror[0] + (-dS) * toe if k in ("v", "u") else P + nJ * (root + toe)
+    width = (TL - TR).length
+    sag = {"flush": 0.0, "concave": -0.08 * width}.get(contour, min(3.0, 0.12 * width + 0.5))
+    low = [q for q in mirror[::-1]] if k in ("v", "u") else mirror
+    pts = [TL] + side + low + [TR]
+    pts += _bulge(TR, TL, nS, sag)
+    pts = [q for i, q in enumerate(pts) if i == 0 or (q - pts[i - 1]).length > 1e-6]
+    bead = _along(edge, pts, a, b, t)
+    if p.get("melt_thru") and D >= T - 1e-6:
+        Pb = P + dJ * T
+        A, B = Pb + nJ * (root + 1.0), Pb - dS * 1.0
+        bead = bead + _along(edge, [A, B] + _bulge(B, A, -nS, 1.0), a, b, t)
+    return prep, bead
 
 
 class EdgeWeld(Feature):
     TYPE = "edge_weld"
     LABEL = "Weld"
     DESCRIPTION = ("Weld on picked edges of any solid, with a full AWS A2.4 weld symbol: fillet (solid bead in "
-                   "an inside corner, or standing on the mating face along an outside edge), grooves (square, V, "
-                   "bevel, U, J, flare), plug/slot, spot, seam, stud, back, surfacing, edge; arrow / other / both "
+                   "an inside corner, or standing on the mating face along an outside edge; contour shapes the "
+                   "bead face), grooves (square, V, bevel, U, J cut the joint prep and fill it with bead and "
+                   "crown — show 'prep' for the plate before welding; melt-thru adds root reinforcement; flare), plug/slot, spot, seam, stud, back, surfacing, edge; arrow / other / both "
                    "sides; size, unequal leg, throat, length-pitch, stagger, groove angle, root opening, contour, "
                    "finish, all around, field weld, melt-thru, backing, process. Drawings get the symbol and the "
                    "weld table; the cut list gets bead length and mass.")
@@ -904,7 +985,9 @@ class EdgeWeld(Feature):
         Param("backing", "choice", "none", "Backing", ["none", "backing", "spacer", "insert"]),
         Param("process", "text", "", "Process (tail): GMAW, SMAW, GTAW…"),
         Param("spec", "text", "", "Specification / WPS (tail)"),
-        Param("solid", "bool", True, "Model fillet beads as solids"),
+        Param("solid", "bool", True, "Model the weld: fillet beads, groove preps and groove beads"),
+        Param("show", "choice", "welded", "welded = bead with contour and crown | prep = joint prep only "
+                                          "(material removed, before welding)", ["welded", "prep"]),
         Param("flip", "bool", False, "Outside edge: swap climb and seat faces"),
     ]
 
@@ -933,25 +1016,32 @@ class EdgeWeld(Feature):
         s1 = float(p["size"] or 0)
         s2 = float(p.get("leg2") or 0) or s1
         so = float(p.get("size2") or 0) or s1
-        solid = bool(p.get("solid", True)) and k == "fillet" and s1 > 0
-        beads, rows, welded = [], [], 0.0
+        model = bool(p.get("solid", True)) and s1 > 0 and (k == "fillet" or k in GROOVE_SOLID)
+        show = p.get("show") or "welded"
+        beads, cuts, rows, welded = [], [], [], 0.0
+        Lg, Pt = float(p["length"] or 0), float(p["pitch"] or 0)
         for i, e in enumerate(edges):
             fs = _faces_of_edge(body, e)
             L = e.length
-            segs = _segments(L, float(p["length"] or 0), float(p["pitch"] or 0))
+            segs = _segments(L, Lg, Pt)
             wl = sum(b - a for a, b in segs)
             sides = 2 if p["side"] == "both" else 1
             welded += wl * sides
-            if solid and len(fs) >= 2:
-                _P, _t, _legs, conc, _c, seat = _edge_frame(body, e, fs, 0.5, p.get("flip"))
+            if model and len(fs) >= 2:
+                _P, _t, _legs, conc, climb, seat = _edge_frame(body, e, fs, 0.5, p.get("flip"))
+                if k != "fillet" and conc:
+                    raise FeatureError(f"Edge {i + 1}: groove welds go on an outside edge (the plate end at the "
+                                       "joint), not an inside corner")
                 jobs = []
                 if p["side"] != "other" or conc:
                     jobs.append((e, fs, s1, s2, segs))
-                if p["side"] == "both" and not conc:
-                    o = _opposite_edge(body, e, seat)
+                if p["side"] in ("both", "other") and not conc:
+                    # fillet: far side of the standing plate; groove: the opposite face of the plate (double groove)
+                    o = _opposite_edge(body, e, seat if k == "fillet" else
+                                       (climb if climb.area < seat.area else seat))
                     if o is not None:
-                        ofs = [seat] + [f for f in _faces_of_edge(body, o) if not f.is_same(seat)][:1]
-                        Lg, Pt = float(p["length"] or 0), float(p["pitch"] or 0)
+                        ref = seat if k == "fillet" else (climb if climb.area < seat.area else seat)
+                        ofs = [ref] + [f for f in _faces_of_edge(body, o) if not f.is_same(ref)][:1]
                         osg = _segments(o.length, Lg, Pt)
                         if p.get("stagger") and Pt:
                             osg = max((_segments(o.length, Lg, Pt, Pt / 2), _segments(o.length, Lg, Pt, -Pt / 2)),
@@ -962,18 +1052,30 @@ class EdgeWeld(Feature):
                         continue
                     for a, b in sg:
                         try:
-                            beads.append(_bead(body, edge, ff, a1, a2, a, b, p.get("flip")))
+                            if k == "fillet":
+                                if show == "welded":
+                                    beads.append(_bead(body, edge, ff, a1, a2, a, b, p.get("flip"), p.get("contour")))
+                            else:
+                                if (a, b) == sg[0]:               # the prep runs the whole edge
+                                    prep, _bd = _groove(body, edge, ff, p, 0.0, edge.length, a1, p.get("flip"))
+                                    if prep is not None:
+                                        cuts.append(prep)
+                                if show == "welded":
+                                    beads.append(_groove(body, edge, ff, p, a, b, a1, p.get("flip"))[1])
+                        except FeatureError:
+                            raise
                         except Exception as ex:  # noqa: BLE001
-                            raise FeatureError(f"Bead on edge {i + 1} failed ({ex})") from ex
+                            raise FeatureError(f"Weld on edge {i + 1} failed ({ex})") from ex
             m = e.position_at(0.5)
             rows.append({"joint": i, "kind": "edge", "type": k, "size": s1, "length": round(wl * sides, 1),
                          "at": [m.X, m.Y, m.Z], "all_around": bool(p["all_around"]), "process": p["process"],
                          "symbol": self.spec()})
-        if beads:
-            tool = beads[0]
-            for b in beads[1:]:
-                tool = tool + b
-            ctx.apply(tool if isinstance(tool, Part) else Part(tool.wrapped), "join", self.name)
+        for group, op in ((cuts, "cut"), (beads, "join")):
+            if group:
+                tool = group[0]
+                for b in group[1:]:
+                    tool = tool + b
+                ctx.apply(tool if isinstance(tool, Part) else Part(tool.wrapped), op, self.name)
         welds = getattr(ctx, "welds", None)
         if welds is not None:
             welds[self.name] = rows

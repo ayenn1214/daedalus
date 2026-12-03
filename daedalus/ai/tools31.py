@@ -22,7 +22,7 @@ TOOLS31 = [
                      "u|j|flare_v|flare_bevel|scarf|plug|spot|stud|seam|back|surfacing|edge, side arrow|other|both|"
                      "none, size, leg2, size2, throat, length, pitch, stagger, angle, root, count, contour none|flush|"
                      "convex|concave, finish C|G|H|M|R|U, all_around, field, melt_thru, backing none|backing|spacer|"
-                     "insert, process, spec, solid, flip}; feature = edit an existing weld)."),
+                     "insert, process, spec, solid, flip, show welded|prep}; feature = edit an existing weld)."),
      "input_schema": {"type": "object", "properties": {
          "action": {"type": "string", "enum": ["cut_list", "set_item", "propagate", "welds", "configurations",
                                                "profiles", "save_profile", "export_csv", "edge_info", "weld_edges"]},

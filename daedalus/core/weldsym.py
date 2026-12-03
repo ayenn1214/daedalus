@@ -63,7 +63,8 @@ GUIDE = {
             "inside the glyph.",
     "count": "<b>Number of welds</b> — spot, seam, stud, plug, slot and projection welds: written in brackets "
              "on the side away from the glyph, e.g. (6).",
-    "contour": "<b>Contour</b> — finished weld face: flush (flat), convex or concave; drawn above the glyph.",
+    "contour": "<b>Contour</b> — finished weld face: flush (flat), convex or concave; drawn above the glyph and "
+               "applied to the modelled bead (none = as-welded crown).",
     "finish": "<b>Finishing method</b> — letter above the contour: C chipping, G grinding, H hammering, "
               "M machining, R rolling, U unspecified.",
     "all_around": "<b>Weld all around</b> — circle at the arrow/reference junction: the weld continues all the "
@@ -76,10 +77,15 @@ GUIDE = {
     "process": "<b>Process</b> — in the tail: SMAW (stick), GMAW (MIG), FCAW (flux core), GTAW (TIG), SAW, "
                "RSW (resistance spot), RSEW (seam). Leave blank for no tail.",
     "spec": "<b>Specification / reference</b> — WPS number, specification or note, also in the tail.",
-    "solid": "<b>Model the bead</b> — fillet welds become solid triangular beads in the corner (concave edges) or "
-             "standing on the mating face (outside edges where another part sits). Other types are symbol, "
-             "length and mass only.",
-    "flip": "<b>Flip</b> — on an outside edge, swap which face the bead climbs and which face it sits on.",
+    "solid": "<b>Model the weld</b> — fillets become solid beads in the corner (inside edges) or standing on the "
+             "mating face (outside edges). V, bevel, U, J and square grooves cut the joint prep into the plate and "
+             "fill it with a bead plus crown; melt-thru adds root reinforcement on the far face. Flare, plug, spot, "
+             "seam, stud, back, surfacing and edge welds are symbol, length and mass only.",
+    "show": "<b>Show</b> — <i>Welded</i>: the finished weld; the contour sets the bead face (convex crown, flush = "
+            "ground flat with the plate, concave = dished). <i>Joint prep</i>: the plate as machined before welding "
+            "— the bevel, V, U or J cut — with no bead.",
+    "flip": "<b>Flip</b> — on an outside edge, swap which face the bead climbs and which face it sits on (fillet), "
+            "or which face is the weld face (groove).",
     "edges": "<b>Edges</b> — pick edges in the 3D view (Edge select mode), then open this dialog; or type an "
              "edge selector (vertical, top, at(x,y,z)…).",
 }
