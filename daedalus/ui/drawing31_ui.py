@@ -111,20 +111,15 @@ def _pt(label, default):
 
 
 def weld(page):
-    from ..drawing.annot31 import WELD_GLYPHS
+    from .weld_ui import ask_symbol
     v = ask(page, "Weld symbol", [("p", "Arrow at (sheet mm, x y _)", "vec", (100, 100, 0)),
-                                  ("at", "Reference line at", "vec", (115, 112, 0)),
-                                  ("type", "Weld", "choice", "fillet", list(WELD_GLYPHS)),
-                                  ("size", "Size", "text", "6"), ("length", "Length", "text", ""),
-                                  ("pitch", "Pitch", "text", ""),
-                                  ("side", "Side", "choice", "arrow", ["arrow", "other", "both"]),
-                                  ("contour", "Contour", "choice", "", ["", "flat", "convex", "concave"]),
-                                  ("all_around", "All around", "bool", False), ("field", "Field weld", "bool", False),
-                                  ("process", "Process (tail)", "text", "")])
-    if v:
-        props = dict(p=v["p"][:2], at=v["at"][:2], type=v["type"], size=v["size"], length=v["length"],
-                     pitch=v["pitch"], contour=v["contour"], all_around=v["all_around"], field=v["field"],
-                     process=v["process"], other_side=v["side"] == "other", both_sides=v["side"] == "both")
+                                  ("at", "Reference line at", "vec", (115, 112, 0))])
+    if not v:
+        return
+    spec = ask_symbol(page)
+    if spec:
+        props = dict(spec, p=v["p"][:2], at=v["at"][:2], other_side=spec["side"] == "other",
+                     both_sides=spec["side"] == "both")
         _run(page, "Weld symbol", lambda: page.doc.add_symbol("weld", *_names(page), **props))
 
 

@@ -242,66 +242,16 @@ def explode_dowel(p, opts=None):
     return out
 
 
-WELD_GLYPHS = ("fillet", "groove", "square", "bevel", "plug", "spot", "seam")
+WELD_GLYPHS = ("fillet", "groove", "square", "v", "bevel", "u", "j", "flare_v", "flare_bevel", "scarf", "plug", "spot",
+               "stud", "seam", "back", "surfacing", "edge")
 
 
 def explode_weld(p, opts=None):
     lay = p.get("layer", "WELD")
     tip = p["p"]
     knee = p.get("at") or [tip[0] + 12, tip[1] + 10]
-    sgn = 1 if knee[0] >= tip[0] else -1
-    end = [knee[0] + 24 * sgn, knee[1]]
-    out = [_l(tip, knee, layer=lay), _arrow(tip, (tip[0] - knee[0], tip[1] - knee[1]), layer=lay),
-           _l(knee, end, layer=lay)]
-    mx = knee[0] + 9 * sgn
-    sides = [-1] if not p.get("other_side") else [1]
-    if p.get("both_sides"):
-        sides = [-1, 1]
-    for sd in sides:                                     # −1: arrow side (below the line), +1: other side
-        y = knee[1]
-        typ = p.get("type", "fillet")
-        if typ == "fillet":
-            out.append(_poly([(mx - 2, y), (mx - 2, y + sd * 4), (mx + 2, y)], layer=lay))
-        elif typ in ("groove", "bevel"):
-            out.append(_l((mx - 2.5, y + sd * 4), (mx, y), layer=lay))
-            if typ == "groove":
-                out.append(_l((mx + 2.5, y + sd * 4), (mx, y), layer=lay))
-            else:
-                out.append(_l((mx - 2.5, y), (mx - 2.5, y + sd * 4), layer=lay))
-        elif typ == "square":
-            out += [_l((mx - 1.2, y), (mx - 1.2, y + sd * 4), layer=lay), _l((mx + 1.2, y), (mx + 1.2, y + sd * 4),
-                                                                              layer=lay)]
-        elif typ == "plug":
-            out.append(_poly([(mx - 2.5, y), (mx + 2.5, y), (mx + 2.5, y + sd * 3), (mx - 2.5, y + sd * 3)], layer=lay))
-        elif typ == "spot":
-            out.append({"t": "circle", "c": [mx, y + sd * 2], "r": 2.0, "style": "dim", "layer": lay})
-        elif typ == "seam":
-            out.append({"t": "circle", "c": [mx, y], "r": 2.0, "style": "dim", "layer": lay})
-            out += [_l((mx - 3, y - 0.8), (mx + 3, y - 0.8), layer=lay), _l((mx - 3, y + 0.8), (mx + 3, y + 0.8),
-                                                                            layer=lay)]
-        cont = p.get("contour")
-        if cont == "flat":
-            out.append(_l((mx - 2.5, y + sd * 5), (mx + 2.5, y + sd * 5), layer=lay))
-        elif cont in ("convex", "concave"):
-            out.append({"t": "arc", "c": [mx, y + sd * (5 if cont == "convex" else 7)], "r": 2.5,
-                        "a0": 20 if (sd > 0) == (cont == "convex") else 200,
-                        "a1": 160 if (sd > 0) == (cont == "convex") else 340, "style": "dim", "layer": lay})
-        ty = y + sd * 2.2
-        if p.get("size"):
-            out.append(_t((mx - 3.2 * sgn, ty), p["size"], 2.5, "right" if sgn > 0 else "left", layer=lay))
-        lp = "-".join(x for x in (str(p.get("length") or ""), str(p.get("pitch") or "")) if x)
-        if lp:
-            out.append(_t((mx + 3.2 * sgn, ty), lp, 2.5, "left" if sgn > 0 else "right", layer=lay))
-    if p.get("all_around"):
-        out.append({"t": "circle", "c": list(knee), "r": 1.6, "style": "dim", "layer": lay})
-    if p.get("field"):
-        out += [_l(knee, (knee[0], knee[1] + 6), layer=lay),
-                _poly([(knee[0], knee[1] + 6), (knee[0] + 3 * sgn, knee[1] + 5), (knee[0], knee[1] + 4)], fill=True,
-                      layer=lay)]
-    if p.get("process"):
-        out += [_l(end, (end[0] + 3 * sgn, end[1] + 3), layer=lay), _l(end, (end[0] + 3 * sgn, end[1] - 3), layer=lay),
-                _t((end[0] + 4 * sgn, end[1]), p["process"], 2.5, "left" if sgn > 0 else "right", layer=lay)]
-    return out
+    from ..core.weldsym import symbol, to_drawing, from_annotation
+    return to_drawing(symbol(from_annotation(p), tip, knee, ref_len=24.0), lay)
 
 
 def explode_table(p, opts=None):

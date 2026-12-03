@@ -427,6 +427,9 @@ def weld_symbol(p, w, i=0):
     the size, all-around circle, process in the tail."""
     ang = math.radians(35 + 50 * (i % 4))
     k = [p[0] + 14 * math.cos(ang), p[1] + 14 * math.sin(ang)]
+    if w.get("symbol"):
+        from ..core.weldsym import symbol, to_drawing
+        return to_drawing(symbol(w["symbol"], p, k, ref_len=24.0))
     sgn = 1 if math.cos(ang) >= 0 else -1
     e = [k[0] + 22 * sgn, k[1]]
     L = "WELD"

@@ -17,6 +17,7 @@ from pathlib import Path
 from build123d import (Axis, Edge, Face, Location, Part, Plane, Polyline, Vector, Wire, extrude, loft, sweep)
 
 from .features import FeatureError, Param, Feature, get_paths, _path_frame
+from .weldsym import WELD_TYPES as _WT
 
 PIERCE = ["center", "top_left", "top", "top_right", "left", "right", "bottom_left", "bottom", "bottom_right"]
 TRIMS = ["none", "simple", "coped"]
@@ -739,4 +740,252 @@ def weldment_configurations(doc):
     return {"As Welded": after, "As Machined": []}
 
 
-NEW_TYPES = (WeldBead,)
+NEW_TYPES = (WeldBead,)  # EdgeWeld appended below
+
+
+# ------------------------------------------------------------ edge welds (pick edges on any solid)
+def _faces_of_edge(body, edge):
+    return [f for f in body.faces() if any(edge.is_same(g) for g in f.edges())]
+
+
+def _into(face, P, t, n):
+    """Unit direction in `face`, perpendicular to the edge tangent t at P, pointing into the face."""
+    d = t.cross(n)
+    d = d.normalized() if d.length > 1e-9 else d
+    eps = max(0.05, 1e-3 * max(face.bounding_box().diagonal, 1.0))
+    try:
+        a, b = face.distance_to(P + d * eps), face.distance_to(P - d * eps)
+    except Exception:  # noqa: BLE001
+        return d
+    return d if a <= b else -d
+
+
+def _edge_frame(body, edge, faces, u, flip=False):
+    """At parameter u of an edge: (P, tangent, legs (a, b), concave?, climb face, seat face)."""
+    P = edge.position_at(u)
+    t = edge.tangent_at(u).normalized()
+    f1, f2 = faces[0], faces[1]
+    n1, n2 = f1.normal_at(P).normalized(), f2.normal_at(P).normalized()
+    d1, d2 = _into(f1, P, t, n1), _into(f2, P, t, n2)
+    concave = d1.dot(n2) > 1e-6
+    if concave:
+        return P, t, (d1, d2), True, f1, f2
+    climb, seat = (f1, f2) if f1.area >= f2.area else (f2, f1)
+    if flip:
+        climb, seat = seat, climb
+    dc = d1 if climb is f1 else d2
+    ds = d2 if climb is f1 else d1
+    return P, t, (dc, -ds), False, climb, seat
+
+
+def _plate_thickness(body, face):
+    """Distance from a planar face to the nearest parallel face facing the other way (the plate thickness)."""
+    try:
+        if face.geom_type.name != "PLANE":
+            return None
+        n = face.normal_at(face.center()).normalized()
+        best = None
+        for g in body.faces():
+            if g is face or g.geom_type.name != "PLANE":
+                continue
+            m = g.normal_at(g.center()).normalized()
+            if m.dot(n) < -0.999:
+                d = abs((g.center() - face.center()).dot(n))
+                if d > 1e-6 and (best is None or d < best):
+                    best = d
+        return best
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _opposite_edge(body, edge, seat):
+    """'Both sides' on an outside edge: the parallel edge of the seat face on the far side of the plate."""
+    if edge.geom_type.name != "LINE":
+        return None
+    t = edge.tangent_at(0.5).normalized()
+    P = edge.position_at(0.5)
+    best, bd = None, 0.0
+    for e in seat.edges():
+        if e.is_same(edge) or e.geom_type.name != "LINE":
+            continue
+        if abs(abs(e.tangent_at(0.5).normalized().dot(t)) - 1) > 1e-6:
+            continue
+        d = (e.position_at(0.5) - P).length
+        if d > bd:
+            best, bd = e, d
+    return best
+
+
+def weld_edge_info(body, expr: str, flip=False) -> dict:
+    """What the dialog shows: edges picked, total length, inside/outside corners, plate thickness and the
+    AWS D1.1 minimum fillet for it."""
+    from .selectors import select_edges
+    from .weldsym import min_fillet
+    edges = select_edges(body, expr)
+    total, kinds, th = 0.0, [], []
+    for e in edges:
+        total += e.length
+        fs = _faces_of_edge(body, e)
+        if len(fs) < 2:
+            kinds.append("open")
+            continue
+        _P, _t, _legs, conc, climb, seat = _edge_frame(body, e, fs, 0.5, flip)
+        kinds.append("inside" if conc else "outside")
+        for f in ((climb, seat) if conc else (climb,)):
+            v = _plate_thickness(body, f)
+            if v:
+                th.append(v)
+    t = min(th) if th else None
+    return {"edges": len(edges), "length": round(total, 2), "kinds": kinds, "thickness": round(t, 2) if t else None,
+            "min_fillet": min_fillet(t) if t else None, "max_fillet": round(t, 2) if t else None}
+
+
+def _segments(L, length, pitch, offset=0.0):
+    """(start, end) distances of intermittent segments along an edge of length L (centred; whole edge if 0)."""
+    if not length or length >= L:
+        return [(0.0, L)]
+    if not pitch or pitch < length:
+        a = (L - length) / 2
+        return [(a, a + length)]
+    n = int((L - length) // pitch) + 1
+    used = (n - 1) * pitch + length
+    a0 = (L - used) / 2 + offset
+    out = []
+    for i in range(n):
+        a = a0 + i * pitch
+        if a >= -1e-9 and a + length <= L + 1e-9:
+            out.append((max(a, 0.0), min(a + length, L)))
+    return out or [((L - length) / 2, (L + length) / 2)]
+
+
+def _bead(body, edge, faces, s1, s2, a, b, flip):
+    """Solid fillet bead along edge from distance a to b."""
+    from build123d import Solid
+    L = edge.length
+    u0, u1 = a / L, b / L
+    P, t, (da, db), conc, _c, _s = _edge_frame(body, edge, faces, u0, flip)
+    emb = 0.02 * min(s1, s2)
+    base = P - (da + db) * emb if conc else P - db * emb
+    prof = Face(Wire.make_polygon([base, P + da * s1, P + db * s2], close=True))
+    if edge.geom_type.name == "LINE":
+        return Solid.extrude(prof, t * (b - a))
+    seg = edge.trim(u0, u1) if (u0 > 1e-9 or u1 < 1 - 1e-9) else edge
+    return sweep(prof, path=Wire([seg]))
+
+
+class EdgeWeld(Feature):
+    TYPE = "edge_weld"
+    LABEL = "Weld"
+    DESCRIPTION = ("Weld on picked edges of any solid, with a full AWS A2.4 weld symbol: fillet (solid bead in "
+                   "an inside corner, or standing on the mating face along an outside edge), grooves (square, V, "
+                   "bevel, U, J, flare), plug/slot, spot, seam, stud, back, surfacing, edge; arrow / other / both "
+                   "sides; size, unequal leg, throat, length-pitch, stagger, groove angle, root opening, contour, "
+                   "finish, all around, field weld, melt-thru, backing, process. Drawings get the symbol and the "
+                   "weld table; the cut list gets bead length and mass.")
+    PARAMS = [
+        Param("edges", "edges", "", "Edges to weld (pick in the 3D view)"),
+        Param("type", "choice", "fillet", "Weld type", list(_WT)),
+        Param("side", "choice", "arrow", "arrow | other | both | none", ["arrow", "other", "both", "none"]),
+        Param("size", "float", 5.0, "Size: fillet leg / depth of bevel / plug Ø (mm)", minimum=0.0),
+        Param("leg2", "float", 0.0, "Fillet second leg (0 = equal) (mm)", minimum=0.0),
+        Param("size2", "float", 0.0, "Other-side size (0 = same) (mm)", minimum=0.0),
+        Param("throat", "float", 0.0, "Groove weld size E (0 = CJP) (mm)", minimum=0.0),
+        Param("length", "float", 0.0, "Segment length (0 = full edge) (mm)", minimum=0.0),
+        Param("pitch", "float", 0.0, "Pitch of intermittent segments (0 = continuous) (mm)", minimum=0.0),
+        Param("stagger", "bool", False, "Stagger both-sides intermittent welds"),
+        Param("angle", "float", 0.0, "Groove angle (°)", minimum=0.0),
+        Param("root", "float", 0.0, "Root opening (mm)", minimum=0.0),
+        Param("count", "int", 0, "Number of spot / plug / stud welds", minimum=0),
+        Param("contour", "choice", "none", "Contour", ["none", "flush", "convex", "concave"]),
+        Param("finish", "choice", "", "Finish: C G H M R U", ["", "C", "G", "H", "M", "R", "U"]),
+        Param("all_around", "bool", False, "Weld all around"),
+        Param("field", "bool", False, "Field weld"),
+        Param("melt_thru", "bool", False, "Melt-thru"),
+        Param("backing", "choice", "none", "Backing", ["none", "backing", "spacer", "insert"]),
+        Param("process", "text", "", "Process (tail): GMAW, SMAW, GTAW…"),
+        Param("spec", "text", "", "Specification / WPS (tail)"),
+        Param("solid", "bool", True, "Model fillet beads as solids"),
+        Param("flip", "bool", False, "Outside edge: swap climb and seat faces"),
+    ]
+
+    def spec(self) -> dict:
+        from .weldsym import default_spec
+        return {k: self.params.get(k, v) for k, v in default_spec().items()}
+
+    def summary(self):
+        from .weldsym import call_out
+        return call_out(self.spec())
+
+    def build(self, ctx):
+        from .selectors import select_edges, SelectorError
+        from .weldsym import WELD_TYPES, allowed
+        p = self.params
+        body = ctx.require_body()
+        if not (p.get("edges") or "").strip():
+            raise FeatureError("Pick the edges to weld")
+        try:
+            edges = select_edges(body, p["edges"])
+        except SelectorError as e:
+            raise FeatureError(str(e)) from e
+        k = p["type"] if p["type"] in WELD_TYPES else "fillet"
+        if not allowed(k, p["side"]):
+            raise FeatureError(f"{WELD_TYPES[k][0]}: '{p['side']}' side isn't used (AWS A2.4)")
+        s1 = float(p["size"] or 0)
+        s2 = float(p.get("leg2") or 0) or s1
+        so = float(p.get("size2") or 0) or s1
+        solid = bool(p.get("solid", True)) and k == "fillet" and s1 > 0
+        beads, rows, welded = [], [], 0.0
+        for i, e in enumerate(edges):
+            fs = _faces_of_edge(body, e)
+            L = e.length
+            segs = _segments(L, float(p["length"] or 0), float(p["pitch"] or 0))
+            wl = sum(b - a for a, b in segs)
+            sides = 2 if p["side"] == "both" else 1
+            welded += wl * sides
+            if solid and len(fs) >= 2:
+                _P, _t, _legs, conc, _c, seat = _edge_frame(body, e, fs, 0.5, p.get("flip"))
+                jobs = []
+                if p["side"] != "other" or conc:
+                    jobs.append((e, fs, s1, s2, segs))
+                if p["side"] == "both" and not conc:
+                    o = _opposite_edge(body, e, seat)
+                    if o is not None:
+                        ofs = [seat] + [f for f in _faces_of_edge(body, o) if not f.is_same(seat)][:1]
+                        Lg, Pt = float(p["length"] or 0), float(p["pitch"] or 0)
+                        osg = _segments(o.length, Lg, Pt)
+                        if p.get("stagger") and Pt:
+                            osg = max((_segments(o.length, Lg, Pt, Pt / 2), _segments(o.length, Lg, Pt, -Pt / 2)),
+                                      key=len)
+                        jobs.append((o, ofs[::-1] if len(ofs) == 2 else ofs, so, so, osg))
+                for edge, ff, a1, a2, sg in jobs:
+                    if len(ff) < 2:
+                        continue
+                    for a, b in sg:
+                        try:
+                            beads.append(_bead(body, edge, ff, a1, a2, a, b, p.get("flip")))
+                        except Exception as ex:  # noqa: BLE001
+                            raise FeatureError(f"Bead on edge {i + 1} failed ({ex})") from ex
+            m = e.position_at(0.5)
+            rows.append({"joint": i, "kind": "edge", "type": k, "size": s1, "length": round(wl * sides, 1),
+                         "at": [m.X, m.Y, m.Z], "all_around": bool(p["all_around"]), "process": p["process"],
+                         "symbol": self.spec()})
+        if beads:
+            tool = beads[0]
+            for b in beads[1:]:
+                tool = tool + b
+            ctx.apply(tool if isinstance(tool, Part) else Part(tool.wrapped), "join", self.name)
+        welds = getattr(ctx, "welds", None)
+        if welds is not None:
+            welds[self.name] = rows
+        fam = WELD_TYPES[k][1]
+        if fam == "fillet":
+            area = s1 * s2 / 2
+        elif fam == "groove":
+            ang = math.radians(float(p["angle"] or 0))
+            area = s1 * (float(p["root"] or 0) + s1 * math.tan(ang / (2 if k in ("v", "u") else 1))) + s1 * 1.5
+        else:
+            area = s1 * s1 * 0.6
+        ctx.cutlists[self.name] = [{"section": f"Weld {WELD_TYPES[k][0].lower()} {s1:g}", "item": "weld bead",
+                                    "length": round(welded, 1), "long_point": round(welded, 1), "straight": False,
+                                    "kg": round(area * welded * 7.85e-6, 3), "joints": len(rows)}]
+NEW_TYPES = NEW_TYPES + (EdgeWeld,)

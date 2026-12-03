@@ -16,11 +16,17 @@ TOOLS31 = [
                      "cut_list, props {description, part_number, material, exclude, bom_qty, …}) | propagate "
                      "(prop, value, keys [] = all) | welds (weld beads) | configurations (adds 'As Welded' and "
                      "'As Machined') | profiles (custom profile library) | save_profile (name, sketch — a 2D "
-                     "sketch's closed profile — or outer [[x,y]…] + holes, kg_per_m) | export_csv (path)."),
+                     "sketch's closed profile — or outer [[x,y]…] + holes, kg_per_m) | export_csv (path) | "
+                     "edge_info (edges selector e.g. at(x,y,z)|at(…), object: length, inside/outside corner, plate "
+                     "thickness, AWS D1.1 min fillet) | weld_edges (edges, object, props {type fillet|square|v|bevel|"
+                     "u|j|flare_v|flare_bevel|scarf|plug|spot|stud|seam|back|surfacing|edge, side arrow|other|both|"
+                     "none, size, leg2, size2, throat, length, pitch, stagger, angle, root, count, contour none|flush|"
+                     "convex|concave, finish C|G|H|M|R|U, all_around, field, melt_thru, backing none|backing|spacer|"
+                     "insert, process, spec, solid, flip}; feature = edit an existing weld)."),
      "input_schema": {"type": "object", "properties": {
          "action": {"type": "string", "enum": ["cut_list", "set_item", "propagate", "welds", "configurations",
-                                               "profiles", "save_profile", "export_csv"]},
-         "sort": S, "collect": B, "include_excluded": B, "key": S, "props": O, "prop": S, "value": {},
+                                               "profiles", "save_profile", "export_csv", "edge_info", "weld_edges"]},
+         "edges": S, "object": S, "feature": S, "sort": S, "collect": B, "include_excluded": B, "key": S, "props": O, "prop": S, "value": {},
          "keys": A, "name": S, "sketch": S, "outer": A, "holes": A, "kg_per_m": N, "path": S},
          "required": ["action"]}},
     {"name": "assembly_tools",
@@ -172,6 +178,26 @@ def run31(doc, name, args):
             return J({"ok": True, "path": str(p)})
         if a == "export_csv":
             return J({"ok": True, "path": W.cut_list_csv(d, args["path"])})
+        if a in ("edge_info", "weld_edges"):
+            from ..core.features import FeatureError
+            obj = args.get("object") or d.active_object
+            if a == "edge_info":
+                body = d.result.bodies.get(obj)
+                if body is None:
+                    raise FeatureError(f"'{obj}' has no solid")
+                return J(W.weld_edge_info(body, args["edges"], bool((args.get("props") or {}).get("flip"))))
+            params = dict(args.get("props") or {})
+            if args.get("edges"):
+                params["edges"] = args["edges"]
+            if args.get("feature"):
+                d.edit(args["feature"], params)
+                f = d.get(args["feature"])
+            else:
+                if obj != d.active_object and d.has_obj(obj):
+                    d.active_object = obj
+                f = d.add("edge_weld", params)
+            return J({"ok": f.name not in d.result.errors, "feature": f.name, "summary": f.summary(),
+                      "error": d.result.errors.get(f.name), "welds": d.result.welds.get(f.name, [])})
     if name == "assembly_tools":
         return _asm(d, args)
     if name == "configuration_tools":

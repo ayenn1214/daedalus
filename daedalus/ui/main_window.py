@@ -448,6 +448,8 @@ class MainWindow(QMainWindow):
             (None, None, None, None),
             ("3D Sketch", "⟋", "Lines and splines in XYZ", lambda: self.add("sketch3d")),
             ("Frame", "⌗", "Tube / bar members along a 3D sketch", lambda: self.add("frame")),
+            ("Weld", "⩘", "Weld picked edges: fillet bead or groove, AWS weld symbol, size, length-pitch, all "
+                          "around, field weld, process — with a guide for every field", lambda: self.add("edge_weld")),
             ("HSS", "▣", "HSS builder: standard AISC / CSA / EN hollow sections or custom sizes — straight member "
                          "or frame along a sketch, with section properties", self.hss_builder),
             (None, None, None, None),
@@ -1250,6 +1252,7 @@ class MainWindow(QMainWindow):
             if ne:
                 m.addAction("Fillet selected edges", lambda: self.add("fillet"))
                 m.addAction("Chamfer selected edges", lambda: self.add("chamfer"))
+                m.addAction("Weld selected edges…", lambda: self.add("edge_weld"))
             if nf:
                 m.addAction("Shell — open selected faces", lambda: self.add("shell"))
                 if info and info.get("normal"):
@@ -1510,6 +1513,9 @@ class MainWindow(QMainWindow):
             self.view.set_view(arg)
         elif kind == "sketch_on":
             self.add_guarded(lambda: self.new_sketch(plane=arg))
+        elif kind == "edit_weld":
+            from .weld_ui import weld_edges
+            weld_edges(self, arg)
         elif kind == "drive":
             self.drive(arg)
         elif kind == "orient":
@@ -2796,6 +2802,9 @@ class MainWindow(QMainWindow):
             if f.name in d.result.errors:
                 self.statusBar().showMessage(f"{f.name}: {d.result.errors[f.name]}", 10000)
             return f
+        if ftype == "edge_weld":
+            from .weld_ui import weld_edges
+            return weld_edges(self)
         if ftype == "sketch":
             return self.new_sketch()
         elif ftype in ("extrude", "revolve"):

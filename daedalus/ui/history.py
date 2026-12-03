@@ -384,6 +384,8 @@ class HistoryPanel(QWidget):
             return
         if name and self.doc.get(name).TYPE in ("sketch", "sketch3d"):
             self.edit_sketch.emit(name)
+        elif name and self.doc.get(name).TYPE == "edge_weld":
+            self.action.emit("edit_weld", name)
 
     def _special_action(self, name) -> bool:
         """Double-click on a non-feature node. Returns True if handled."""
@@ -465,6 +467,8 @@ class HistoryPanel(QWidget):
                 m.addAction("Edit sketch", lambda: self.edit_sketch.emit(name))
             if f.TYPE == "plane":
                 m.addAction("Sketch on this plane", lambda: self.action.emit("sketch_on", name))
+            if f.TYPE == "edge_weld":
+                m.addAction("Edit weld…", lambda: self.action.emit("edit_weld", name))
             if f.TYPE == "sketch":
                 m.addAction("Export as DXF…", lambda: self.export_dxf.emit(name))
             m.addAction("Rename…", lambda: self._rename(name))
