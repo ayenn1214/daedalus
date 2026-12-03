@@ -386,8 +386,9 @@ def cutlist_table(doc, sheet: Sheet, at=None, drawing=None):
         return []
     if not items:
         return []
-    cols = [("ITEM", 11), ("QTY", 10), ("DESCRIPTION", 58), ("LENGTH", 20), ("ANGLE 1", 16), ("ANGLE 2", 16),
-            ("KG", 14)]
+    from ..core import units as U
+    cols = [("ITEM", 11), ("QTY", 10), ("DESCRIPTION", 58), (f"LENGTH ({U.label('length')})", 22), ("ANGLE 1", 16),
+            ("ANGLE 2", 16), (f"MASS ({U.label('mass')})", 18)]
     W, H = sheet.dims()
     tw = sum(w for _, w in cols)
     if at is None:
@@ -402,9 +403,10 @@ def cutlist_table(doc, sheet: Sheet, at=None, drawing=None):
     rows = []
     for r in items:
         desc = r.get("description") or r["section"]
-        rows.append([r["item"], r["qty"], desc, f"{r['long_point']:g}" if r.get("long_point") is not None else "",
+        rows.append([r["item"], r["qty"], desc,
+                     U.fmt(r["long_point"], "length", show_unit=False) if r.get("long_point") is not None else "",
                      f"{r['angle1']:g}°" if r.get("angle1") else "", f"{r['angle2']:g}°" if r.get("angle2") else "",
-                     f"{r['total_kg']:g}" if r.get("total_kg") else ""])
+                     U.fmt(r["total_kg"], "mass", show_unit=False) if r.get("total_kg") else ""])
     return _table(cols, rows, at[0], at[1], "CUTLIST")
 
 
@@ -413,12 +415,22 @@ def weld_table_prims(doc, sheet: Sheet, at=None, drawing=None):
     rows = weld_table(doc)
     if not rows:
         return []
-    cols = [("WELD", 12), ("TYPE", 18), ("SIZE", 14), ("LENGTH", 18), ("PROCESS", 22)]
+    from ..core import units as U
+    from ..core.weldsym import WELD_TYPES, num
+    cols = [("WELD", 12), ("TYPE", 26), (f"SIZE ({U.label('length')})", 18), (f"LENGTH ({U.label('length')})", 22),
+            ("L-P", 18), ("PROCESS", 22)]
     tw = sum(w for _, w in cols)
     W, H = sheet.dims()
     at = at or [10 + 2, 10 + 6.0 * (len(rows) + 1) + 2]
-    data = [[i + 1, r["type"], f"{r['size']:g}", f"{r['length']:g}", r.get("process", "")]
-            for i, r in enumerate(rows)]
+    data = []
+    for i, r in enumerate(rows):
+        sym = r.get("symbol") or {}
+        lp = ""
+        if sym.get("length") and sym.get("pitch"):
+            lp = f"{num(sym['length'])}-{num(sym['pitch'])}"
+        data.append([i + 1, WELD_TYPES.get(r["type"], (r["type"],))[0] if sym else r["type"],
+                     num(r["size"]) if r.get("size") else "", U.fmt(r["length"], "length", show_unit=False), lp,
+                     r.get("process", "")])
     return _table(cols, data, at[0], at[1], "WELDS")
 
 

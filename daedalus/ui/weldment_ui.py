@@ -37,7 +37,7 @@ class CutListDialog(QDialog):
         top.addWidget(self.total)
         v.addLayout(top)
         self.table = QTableWidget(0, len(COLS))
-        self.table.setHorizontalHeaderLabels([c for c, _ in COLS])
+        self.table.setHorizontalHeaderLabels(self._headers())
         self.table.itemChanged.connect(self._edited)
         v.addWidget(self.table, 1)
         row = QHBoxLayout()
@@ -53,7 +53,21 @@ class CutListDialog(QDialog):
         self.excl.toggled.connect(lambda _b: self.fill())
         self.fill()
 
+    @staticmethod
+    def _headers():
+        from ..core import units as U
+        out = []
+        for c, key in COLS:
+            if key in ("length", "long_point"):
+                c = f"{c} ({U.label('length')})"
+            elif key == "total_kg":
+                c = f"Mass ({U.label('mass')})"
+            out.append(c)
+        return out
+
     def fill(self):
+        from ..core import units as U
+        self.table.setHorizontalHeaderLabels(self._headers())
         self._filling = True
         self.rows = W.cut_list_items(self.doc, collect_identical=self.collect.isChecked(),
                                      sort=self.sort.currentText(), include_excluded=self.excl.isChecked())
@@ -67,7 +81,13 @@ class CutListDialog(QDialog):
                     it.setCheckState(Qt.Checked if row.get("exclude") else Qt.Unchecked)
                 else:
                     val = row.get(key, "")
-                    it = QTableWidgetItem("" if val is None else (f"{val:g}" if isinstance(val, float) else str(val)))
+                    if key in ("length", "long_point") and isinstance(val, (int, float)):
+                        txt = U.fmt(val, "length", show_unit=False)
+                    elif key == "total_kg" and isinstance(val, (int, float)):
+                        txt = U.fmt(val, "mass", show_unit=False)
+                    else:
+                        txt = "" if val is None else (f"{val:g}" if isinstance(val, float) else str(val))
+                    it = QTableWidgetItem(txt)
                     flags = Qt.ItemIsEnabled | Qt.ItemIsSelectable
                     if key in EDITABLE:
                         flags |= Qt.ItemIsEditable
@@ -75,7 +95,7 @@ class CutListDialog(QDialog):
                 t.setItem(r, c, it)
         t.resizeColumnsToContents()
         kg = sum(r.get("total_kg") or 0 for r in self.rows)
-        self.total.setText(f"{sum(r['qty'] for r in self.rows)} bodies · {kg:.2f} kg")
+        self.total.setText(f"{sum(r['qty'] for r in self.rows)} bodies · {U.fmt(kg, 'mass')}")
         self._filling = False
 
     def _edited(self, it):

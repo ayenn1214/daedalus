@@ -836,25 +836,31 @@ def weld_edge_info(body, expr: str, flip=False) -> dict:
             if v:
                 th.append(v)
     t = min(th) if th else None
-    return {"edges": len(edges), "length": round(total, 2), "kinds": kinds, "thickness": round(t, 2) if t else None,
+    return {"edges": len(edges), "length": round(total, 3), "lengths": [e.length for e in edges], "kinds": kinds,
+            "thickness": round(t, 3) if t else None,
             "min_fillet": min_fillet(t) if t else None, "max_fillet": round(t, 2) if t else None}
 
 
-def _segments(L, length, pitch, offset=0.0):
-    """(start, end) distances of intermittent segments along an edge of length L (centred; whole edge if 0)."""
-    if not length or length >= L:
+def _segments(L, length, pitch, offset=0.0, ends=True):
+    """(start, end) distances of weld segments along an edge of length L.
+    No length: the whole edge. Length without pitch: one segment, centred. Length and pitch (intermittent, AWS
+    A2.4): segments every pitch from the start, plus one at the far end (merged with the last if they touch).
+    offset / ends=False: the staggered other side — centred between the arrow side's segments, no end weld."""
+    if not length or length >= L - 1e-9:
         return [(0.0, L)]
     if not pitch or pitch < length:
         a = (L - length) / 2
         return [(a, a + length)]
-    n = int((L - length) // pitch) + 1
-    used = (n - 1) * pitch + length
-    a0 = (L - used) / 2 + offset
-    out = []
-    for i in range(n):
-        a = a0 + i * pitch
-        if a >= -1e-9 and a + length <= L + 1e-9:
-            out.append((max(a, 0.0), min(a + length, L)))
+    out, a = [], offset
+    while a + length <= L + 1e-9:
+        out.append((a, a + length))
+        a += pitch
+    if ends and out and out[-1][1] < L - 1e-9:
+        e0 = L - length
+        if e0 <= out[-1][1] + 1e-9:
+            out[-1] = (out[-1][0], L)
+        else:
+            out.append((e0, L))
     return out or [((L - length) / 2, (L + length) / 2)]
 
 
@@ -1044,8 +1050,7 @@ class EdgeWeld(Feature):
                         ofs = [ref] + [f for f in _faces_of_edge(body, o) if not f.is_same(ref)][:1]
                         osg = _segments(o.length, Lg, Pt)
                         if p.get("stagger") and Pt:
-                            osg = max((_segments(o.length, Lg, Pt, Pt / 2), _segments(o.length, Lg, Pt, -Pt / 2)),
-                                      key=len)
+                            osg = _segments(o.length, Lg, Pt, Pt / 2, ends=False)
                         jobs.append((o, ofs[::-1] if len(ofs) == 2 else ofs, so, so, osg))
                 for edge, ff, a1, a2, sg in jobs:
                     if len(ff) < 2:
@@ -1067,7 +1072,7 @@ class EdgeWeld(Feature):
                         except Exception as ex:  # noqa: BLE001
                             raise FeatureError(f"Weld on edge {i + 1} failed ({ex})") from ex
             m = e.position_at(0.5)
-            rows.append({"joint": i, "kind": "edge", "type": k, "size": s1, "length": round(wl * sides, 1),
+            rows.append({"joint": i, "kind": "edge", "type": k, "size": s1, "length": round(weld_estimate(p, [L])["welded"], 1),
                          "at": [m.X, m.Y, m.Z], "all_around": bool(p["all_around"]), "process": p["process"],
                          "symbol": self.spec()})
         for group, op in ((cuts, "cut"), (beads, "join")):
@@ -1079,15 +1084,42 @@ class EdgeWeld(Feature):
         welds = getattr(ctx, "welds", None)
         if welds is not None:
             welds[self.name] = rows
-        fam = WELD_TYPES[k][1]
-        if fam == "fillet":
-            area = s1 * s2 / 2
-        elif fam == "groove":
-            ang = math.radians(float(p["angle"] or 0))
-            area = s1 * (float(p["root"] or 0) + s1 * math.tan(ang / (2 if k in ("v", "u") else 1))) + s1 * 1.5
-        else:
-            area = s1 * s1 * 0.6
-        ctx.cutlists[self.name] = [{"section": f"Weld {WELD_TYPES[k][0].lower()} {s1:g}", "item": "weld bead",
+        area = weld_area(p)
+        welded = weld_estimate(p, [e.length for e in edges])["welded"]
+        from .weldsym import size_text
+        ctx.cutlists[self.name] = [{"section": f"Weld {WELD_TYPES[k][0].lower()} {size_text(self.spec())}",
+                                    "item": "weld bead",
                                     "length": round(welded, 1), "long_point": round(welded, 1), "straight": False,
-                                    "kg": round(area * welded * 7.85e-6, 3), "joints": len(rows)}]
+                                    "kg": round(area * welded * STEEL, 3), "joints": len(rows)}]
 NEW_TYPES = NEW_TYPES + (EdgeWeld,)
+
+STEEL = 7.85e-6          # kg/mm³
+
+
+def weld_area(p: dict) -> float:
+    """Weld-metal cross-section (mm²) of one side of a weld spec."""
+    k = p.get("type", "fillet")
+    s1 = float(p.get("size") or 0)
+    s2 = float(p.get("leg2") or 0) or s1
+    fam = _WT.get(k, ("", "fillet"))[1]
+    if fam == "fillet":
+        return s1 * s2 / 2
+    if fam == "groove":
+        ang = math.radians(float(p.get("angle") or 0))
+        return s1 * (float(p.get("root") or 0) + s1 * math.tan(ang / (2 if k in ("v", "u") else 1))) + s1 * 1.5
+    return s1 * s1 * 0.6
+
+
+def weld_estimate(p: dict, edge_lengths) -> dict:
+    """Segments, welded length (mm) and weld-metal mass (kg) for a spec on edges of the given lengths."""
+    Lg, Pt = float(p.get("length") or 0), float(p.get("pitch") or 0)
+    n, welded = 0, 0.0
+    for L in edge_lengths:
+        sg = _segments(L, Lg, Pt)
+        sides = [sg]
+        if p.get("side") == "both":
+            sides.append(_segments(L, Lg, Pt, Pt / 2, ends=False) if p.get("stagger") and Pt else sg)
+        for g in sides:
+            n += len(g)
+            welded += sum(b - a for a, b in g)
+    return {"segments": n, "welded": welded, "kg": weld_area(p) * welded * STEEL}

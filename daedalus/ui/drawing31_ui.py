@@ -116,7 +116,7 @@ def weld(page):
                                   ("at", "Reference line at", "vec", (115, 112, 0))])
     if not v:
         return
-    spec = ask_symbol(page)
+    spec = ask_symbol(page, doc=page.doc if hasattr(page.doc, "set_units") else None)
     if spec:
         props = dict(spec, p=v["p"][:2], at=v["at"][:2], other_side=spec["side"] == "other",
                      both_sides=spec["side"] == "both")

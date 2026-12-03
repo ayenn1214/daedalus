@@ -34,7 +34,7 @@ def test_inside_corner_fillet_solid():
     assert len(rows) == 2 and rows[0]["symbol"]["process"] == "GMAW"
     assert d.result.cutlists[f.name][0]["length"] == 400
     d.edit(f.name, {"length": 50, "pitch": 100})
-    assert d.result.cutlists[f.name][0]["length"] == 200
+    assert d.result.cutlists[f.name][0]["length"] == 300           # 0, 100 and the end weld, x2 edges
     assert "50-100" in f.summary()
 
 
@@ -64,9 +64,43 @@ def test_round_all_around_and_side_rules():
     assert "isn't used" in d.result.errors[f.name]
 
 
-def test_segments():
+def test_segments_aws_ends():
     assert _segments(200, 0, 0) == [(0.0, 200)]
-    assert _segments(200, 40, 100) == [(30.0, 70.0), (130.0, 170.0)]
+    assert _segments(200, 40, 100) == [(0, 40), (100, 140), (160, 200)]          # weld at each end
+    IN = 25.4
+    r = _segments(144 * IN, IN, 20 * IN)                                        # 12 ft, 1-20
+    assert len(r) == 9 and r[-1] == pytest.approx((143 * IN, 144 * IN)) and r[-2][0] == pytest.approx(140 * IN)
+    assert len(_segments(141 * IN, IN, 20 * IN)) == 8                            # last one already at the end
+    st = _segments(144 * IN, IN, 20 * IN, 10 * IN, ends=False)                  # staggered other side
+    assert st[0][0] == pytest.approx(10 * IN) and len(st) == 7
+
+
+def test_twelve_foot_intermittent_in_inches():
+    from daedalus.core import units as U
+    from daedalus.core.weldments import weld_estimate
+    IN = 25.4
+    d = Document()
+    d.set_units(name="IPS", length_format="fractional", units={"mass": "kg"})
+    try:
+        d.add("sketch", {"plane": "XY", "entities": [{"type": "rect", "x": 0, "y": 0, "w": 144 * IN, "h": 4 * IN}]})
+        d.add("extrude", {"sketch": "Sketch1", "depth": 0.5 * IN})
+        d.add("sketch", {"plane": "XY", "offset": 0.5 * IN,
+                         "entities": [{"type": "rect", "x": 0, "y": 0, "w": 144 * IN, "h": 0.5 * IN}]})
+        d.add("extrude", {"sketch": "Sketch2", "depth": 4 * IN})
+        b = d.result.bodies[d.active_object]
+        spec = {"size": 0.25 * IN, "length": IN, "pitch": 20 * IN}
+        f = d.add("edge_weld", {"edges": f"at(0,{0.25 * IN},{0.5 * IN})", **spec})
+        assert not d.result.errors
+        assert d.result.bodies[d.active_object].volume - b.volume == pytest.approx((0.25 * IN) ** 2 / 2 * 9 * IN,
+                                                                                  rel=0.02)
+        assert d.result.cutlists[f.name][0]["length"] == pytest.approx(9 * IN, abs=0.1)
+        assert "1/4" in f.summary() and "1-20" in f.summary()
+        assert WS.min_fillet(12.7) == pytest.approx(3 / 16 * IN) and WS.nice(5) == pytest.approx(3 / 16 * IN)
+        assert WS.num(38.1) == "1-1/2"
+        est = weld_estimate(dict(spec, side="both", stagger=True), [144 * IN])
+        assert est["segments"] == 16 and U.fmt(est["kg"], "mass").endswith("kg")
+    finally:
+        U.set_active({"name": U.DEFAULT})
 
 
 @pytest.mark.parametrize("kind", list(WS.WELD_TYPES))

@@ -9,7 +9,9 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QDia
                                QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QPushButton,
                                QRadioButton, QScrollArea, QSpinBox, QTextBrowser, QVBoxLayout, QWidget)
 
+from ..core import units as U
 from ..core import weldsym as W
+from .units_ui import UnitSpin
 
 PRESETS = [
     ("— Preset —", {}),
@@ -122,12 +124,15 @@ class WeldDialog(QDialog):
     """mode 'feature' (edges, bead options) or 'symbol' (drawing annotation)."""
 
     def __init__(self, parent=None, spec=None, edges: str = "", info: dict | None = None, mode: str = "feature",
-                 extra: dict | None = None, info_fn=None):
+                 extra: dict | None = None, info_fn=None, doc=None):
         super().__init__(parent)
-        self.mode, self.info, self.info_fn = mode, info or {}, info_fn
+        self.mode, self.info, self.info_fn, self.doc = mode, info or {}, info_fn, doc
         self.setWindowTitle("Weld" if mode == "feature" else "Weld symbol")
         self.resize(980, 640)
+        fresh = not spec
         spec = {**W.default_spec(), **(spec or {})}
+        if fresh:
+            spec["size"] = W.nice(spec["size"])
         extra = extra or {}
         self.w: dict = {}
         top = QHBoxLayout()
@@ -140,6 +145,31 @@ class WeldDialog(QDialog):
         guide_btn = QPushButton("Symbol chart…")
         guide_btn.clicked.connect(self._chart)
         top.addWidget(guide_btn)
+        units = QHBoxLayout()
+        units.addWidget(QLabel("Units:"))
+        self.ucombo = {}
+        for q, lab in (("length", "length"), ("mass", "mass")):
+            cb = QComboBox()
+            cb.addItems(U.units_of(q))
+            cb.setCurrentText(U.active().unit(q))
+            cb.setToolTip(f"Display / entry unit for {lab} in this document (Settings ▸ Units sets every "
+                          "measurement type)")
+            cb.setEnabled(doc is not None)
+            cb.currentTextChanged.connect(lambda u, q=q: self._set_unit(q, u))
+            units.addWidget(QLabel(lab))
+            units.addWidget(cb)
+            self.ucombo[q] = cb
+        self.frac = QCheckBox("Fractions")
+        self.frac.setToolTip("Inch lengths as fractions (1/4, 1-1/2) instead of decimals")
+        self.frac.setChecked(U.active().length_format != "decimal")
+        self.frac.setEnabled(doc is not None)
+        self.frac.toggled.connect(self._set_frac)
+        units.addWidget(self.frac)
+        more = QPushButton("All units…")
+        more.setEnabled(doc is not None)
+        more.clicked.connect(self._all_units)
+        units.addWidget(more)
+        units.addStretch(1)
 
         left = QWidget()
         lv = QVBoxLayout(left)
@@ -171,10 +201,14 @@ class WeldDialog(QDialog):
         g = QGroupBox("Size and length")
         grid = QGridLayout(g)
         for i, (k, label, lo, hi, unit) in enumerate(NUMS):
-            sb = QDoubleSpinBox()
-            sb.setRange(lo, hi)
-            sb.setDecimals(2 if unit == "mm" else 1)
-            sb.setSuffix(" " + unit)
+            if unit == "mm":
+                sb = UnitSpin("length")
+                sb.setRange(lo, hi)
+            else:
+                sb = QDoubleSpinBox()
+                sb.setRange(lo, hi)
+                sb.setDecimals(1)
+                sb.setSuffix(" " + unit)
             sb.setSpecialValueText("—" if k not in ("size",) else "")
             sb.setValue(float(spec.get(k) or 0))
             sb.valueChanged.connect(self._changed)
@@ -306,6 +340,7 @@ class WeldDialog(QDialog):
         self.ok_btn = bb.button(QDialogButtonBox.Ok)
         v = QVBoxLayout(self)
         v.addLayout(top)
+        v.addLayout(units)
         v.addLayout(body, 1)
         v.addWidget(bb)
         self._show_guide("type")
@@ -345,10 +380,55 @@ class WeldDialog(QDialog):
         QVBoxLayout(d).addWidget(tb)
         d.show()
 
+    def _set_unit(self, q, u):
+        if self.doc is None or not u:
+            return
+        try:
+            self.doc.set_units(units={q: u})
+        except Exception as e:  # noqa: BLE001
+            self.warn.setText(str(e))
+            return
+        self._units_changed()
+
+    def _set_frac(self, on):
+        if self.doc is None:
+            return
+        if on and U.active().unit("length") not in ("in", "ft"):
+            self.ucombo["length"].setCurrentText("in")
+        self.doc.set_units(length_format="fractional" if on else "decimal")
+        self._units_changed()
+
+    def _all_units(self):
+        from .units_ui import UnitsDialog
+        UnitsDialog(self.doc, getattr(self.parent(), "settings", None), self).exec()
+        for q, cb in self.ucombo.items():
+            cb.blockSignals(True)
+            cb.setCurrentText(U.active().unit(q))
+            cb.blockSignals(False)
+        self.frac.blockSignals(True)
+        self.frac.setChecked(U.active().length_format != "decimal")
+        self.frac.blockSignals(False)
+        self._units_changed()
+
+    def _units_changed(self):
+        for sb in self.w.values():
+            if isinstance(sb, UnitSpin):
+                sb.refresh_units()
+        par = self.parent()
+        if par is not None and hasattr(par, "refresh_units"):
+            try:
+                par.refresh_units()
+            except Exception:  # noqa: BLE001
+                pass
+        self._refresh_info()
+
     def _preset(self, i):
         if i <= 0:
             return
         vals = {**W.default_spec(), **PRESETS[i][1]}
+        for k in ("size", "leg2", "size2", "throat", "length", "pitch", "root"):
+            if vals.get(k):
+                vals[k] = W.nice(float(vals[k]))           # 5 mm → 3/16 in when the document is in inches
         if vals.get("type") == "fillet" and self.info.get("min_fillet") and "size" in PRESETS[i][1]:
             vals["size"] = max(float(vals["size"]), self.info["min_fillet"])
         self.set_spec(vals)
@@ -412,9 +492,9 @@ class WeldDialog(QDialog):
             ins, outs = kinds.count("inside"), kinds.count("outside")
             corner = ", ".join(x for x in (f"{ins} inside corner" if ins else "",
                                            f"{outs} outside edge" if outs else "") if x)
-            t = (f"; plate {i['thickness']:g} mm → D1.1 min fillet <b>{i['min_fillet']:g} mm</b>"
+            t = (f"; plate {U.fmt(i['thickness'])} → D1.1 min fillet <b>{U.fmt(W.min_fillet(i['thickness']))}</b>"
                  if i.get("thickness") else "")
-            self.info_l.setText(f"{i.get('edges', 0)} edge(s), {i.get('length', 0):g} mm ({corner}){t}")
+            self.info_l.setText(f"{i.get('edges', 0)} edge(s), {U.fmt(i.get('length', 0))} ({corner}){t}")
         self._changed()
 
     def _suggest(self):
@@ -430,7 +510,7 @@ class WeldDialog(QDialog):
             if not self.w["angle"].value():
                 self.w["angle"].setValue({"v": 60, "bevel": 45, "u": 20, "j": 20}.get(k, 0))
         elif k == "plug":
-            self.w["size"].setValue(round(t + 8, 0))
+            self.w["size"].setValue(W.nice(t + 8))
 
     def _changed(self, *_):
         if getattr(self, "_busy", False) or not hasattr(self, "preview"):
@@ -462,12 +542,17 @@ class WeldDialog(QDialog):
             self.show_cb.setEnabled(modelled and self.solid.isChecked() and k != "fillet")
         self.preview.set_spec(s)
         self.callout.setText(W.call_out(s))
+        if self.mode == "feature" and self.info.get("lengths"):
+            from ..core.weldments import weld_estimate
+            est = weld_estimate(s, self.info["lengths"])
+            self.callout.setText(f"{W.call_out(s)}<br><span style='font-weight:400'>{est['segments']} weld(s), "
+                                 f"{U.fmt(est['welded'])} of bead, ≈ {U.fmt(est['kg'], 'mass')} weld metal</span>")
         warn = []
         t = self.info.get("thickness")
         if k == "fillet" and t and s["size"] > t + 1e-6:
-            warn.append(f"Fillet {s['size']:g} is larger than the {t:g} mm plate.")
+            warn.append(f"Fillet {U.fmt(s['size'])} is larger than the {U.fmt(t)} plate.")
         if k == "fillet" and t and s["size"] < W.min_fillet(t) - 1e-6:
-            warn.append(f"Below the AWS D1.1 minimum ({W.min_fillet(t):g} mm) for {t:g} mm plate.")
+            warn.append(f"Below the AWS D1.1 minimum ({U.fmt(W.min_fillet(t))}) for {U.fmt(t)} plate.")
         if fam == "groove" and "inside" in self.info.get("kinds", []):
             warn.append("Groove welds go on an outside edge (the plate end at a butt joint); pick that edge, or use a fillet.")
         if s["pitch"] and s["length"] and s["pitch"] < s["length"]:
@@ -519,7 +604,7 @@ def weld_edges(win, name: str | None = None):
         if body is None:
             return {"error": "That part has no solid yet."}
         return weld_edge_info(body, expr, flip)
-    dlg = WeldDialog(win, spec=spec, edges=edges, mode="feature", extra=spec, info_fn=info_fn)
+    dlg = WeldDialog(win, spec=spec, edges=edges, mode="feature", extra=spec, info_fn=info_fn, doc=d)
     if not dlg.exec():
         return None
     params = feature_params(dlg.values())
@@ -541,8 +626,8 @@ def weld_edges(win, name: str | None = None):
     return f
 
 
-def ask_symbol(parent, spec=None):
+def ask_symbol(parent, spec=None, doc=None):
     """Drawing weld symbol: the same dialog, symbol only. Returns the spec or None."""
-    dlg = WeldDialog(parent, spec=spec, mode="symbol")
+    dlg = WeldDialog(parent, spec=spec, mode="symbol", doc=doc)
     return dlg.spec() if dlg.exec() else None
 

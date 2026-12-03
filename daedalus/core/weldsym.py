@@ -46,13 +46,16 @@ GUIDE = {
             "<i>Both sides</i>: glyph on both. <i>No side</i>: centred on the line (spot, seam, square/flash).",
     "size": "<b>Size</b> — left of the glyph. Fillet: leg length. Groove: depth of bevel (S), with the weld size "
             "(effective throat E) in brackets: <tt>S(E)</tt>. Plug: diameter. Spot: diameter or strength. "
-            "Rule of thumb (AWS D1.1 minimum fillet): plate ≤ 6 mm → 3 mm; ≤ 12 → 5; ≤ 20 → 6; over 20 → 8.",
+            "AWS D1.1 minimum fillet: plate ≤ 1/4 in (6 mm) → 1/8 in (3 mm); ≤ 1/2 in (12) → 3/16 (5); "
+            "≤ 3/4 in (20) → 1/4 (6); thicker → 5/16 (8). Fields take any unit: 1/4\", 6 mm, 0.25 in.",
     "leg2": "<b>Unequal leg</b> — second leg of a fillet (written 6×10). 0 = equal legs.",
     "size2": "<b>Other-side size</b> — for <i>both sides</i>, the size on the other side if it differs. 0 = same.",
     "throat": "<b>Weld size (E)</b> — effective throat of a groove weld, shown in brackets after the depth. "
               "0 = complete joint penetration (no bracket).",
     "length": "<b>Length</b> — right of the glyph. Blank (0) means the weld runs the full length of the edge. "
-              "With a pitch, it is the length of each segment of an intermittent weld.",
+              "With a pitch, it is the length of each segment of an intermittent weld. Per AWS A2.4 an intermittent "
+              "weld has a segment at each end of the edge: 12 ft with 1-20 gives welds at 0, 20 … 140 in and one "
+              "at the far end, 143–144 in (9 welds).",
     "pitch": "<b>Pitch</b> — centre-to-centre spacing of intermittent segments, written <tt>L-P</tt> "
              "(e.g. 50-150). 0 = continuous.",
     "stagger": "<b>Staggered</b> — both-sides intermittent welds offset by half a pitch; the other-side glyph is "
@@ -99,15 +102,46 @@ ELEMENTS = ("Elements of a weld symbol (AWS A2.4): the <b>arrow</b> points at th
             "keep their places when the tail and arrow are reversed.")
 
 
-def min_fillet(t: float) -> float:
-    """AWS D1.1 minimum fillet weld size (mm) for base metal thickness t (mm)."""
-    if t <= 6.4:
-        return 3.0
-    if t <= 12.7:
-        return 5.0
-    if t <= 19.0:
-        return 6.0
-    return 8.0
+def imperial() -> bool:
+    """True when the document shows lengths in inches / feet."""
+    from . import units as U
+    s = U.active()
+    return s.unit("length") in ("in", "ft", "yd", "mi", "mil") or s.length_format in ("fractional", "ft-in")
+
+
+def min_fillet(t: float, inch: bool | None = None) -> float:
+    """AWS D1.1 minimum fillet weld size (mm) for base metal thickness t (mm): 1/8, 3/16, 1/4, 5/16 in, or the
+    metric 3, 5, 6, 8 mm when the document is metric."""
+    inch = imperial() if inch is None else inch
+    i = 0 if t <= 6.4 else 1 if t <= 12.7 else 2 if t <= 19.0 else 3
+    return (3.175, 4.7625, 6.35, 7.9375)[i] if inch else (3.0, 5.0, 6.0, 8.0)[i]
+
+
+def nice(mm: float, inch: bool | None = None) -> float:
+    """A round size in the document's units (mm): metric to 0.5 mm; inches to 1/16 below 1 in, 1/4 in up to 4 in,
+    whole inches beyond."""
+    inch = imperial() if inch is None else inch
+    if not inch:
+        return round(mm * 2) / 2
+    v = mm / 25.4
+    step = 1 / 16 if v < 1 else (0.25 if v < 4 else 1.0)
+    return round(round(v / step) * step, 6) * 25.4
+
+
+def num(mm: float) -> str:
+    """A length (stored mm) as weld-symbol text in the document's units, no unit mark: 6, 1/4, 1-1/2, 0.25."""
+    from . import units as U
+    s = U.active()
+    u = s.unit("length")
+    if u in ("ft", "yd", "mi") or s.length_format == "ft-in":
+        u = "in"
+    elif u in ("m", "km", "cm", "µm"):
+        u = "mm"
+    if u == "in" and s.length_format in ("fractional", "ft-in"):
+        t = U.fmt_fraction_in(mm / 25.4, s.denominator, "")
+        return t.replace(" ", "-")                    # 1 1/2 → 1-1/2 (AWS)
+    v = U.from_base(mm, u, "length")
+    return f"{round(v, 4 if u == 'in' else 2):g}"
 
 
 def allowed(kind: str, side: str) -> bool:
@@ -130,11 +164,11 @@ def size_text(s: dict, other=False) -> str:
     sz = float((s.get("size2") or 0) if other and s.get("size2") else s.get("size") or 0)
     if not sz:
         return ""
-    t = _g(sz)
+    t = num(sz)
     if k == "fillet" and float(s.get("leg2") or 0):
-        t += f"×{_g(s['leg2'])}"
+        t += f"×{num(s['leg2'])}"
     if WELD_TYPES.get(k, ("", "fillet"))[1] == "groove" and float(s.get("throat") or 0):
-        t += f"({_g(s['throat'])})"
+        t += f"({num(s['throat'])})"
     if k == "plug":
         t = "Ø" + t
     return t
@@ -143,10 +177,10 @@ def size_text(s: dict, other=False) -> str:
 def lp_text(s: dict) -> str:
     L, P = float(s.get("length") or 0), float(s.get("pitch") or 0)
     if L and P:
-        return f"{_g(L)}-{_g(P)}"
+        return f"{num(L)}-{num(P)}"
     if P and WELD_TYPES.get(s.get("type"), ("", ""))[1] in ("spot", "seam", "stud", "plug"):
-        return _g(P)
-    return _g(L) if L else ""
+        return num(P)
+    return num(L) if L else ""
 
 
 def call_out(s: dict) -> str:
@@ -158,7 +192,7 @@ def call_out(s: dict) -> str:
     if float(s.get("angle") or 0):
         bits.append(f"{_g(s['angle'])}°")
     if float(s.get("root") or 0):
-        bits.append(f"root {_g(s['root'])}")
+        bits.append(f"root {num(s['root'])}")
     for key, word in (("all_around", "all around"), ("field", "field weld"), ("melt_thru", "melt-thru")):
         if s.get(key):
             bits.append(word)
@@ -282,7 +316,7 @@ def symbol(spec: dict, tip, knee=None, ref_len: float = 30.0, h: float = 2.5) ->
             out.append(_txt((gx + 3.4 * sg, ty), lp, h, "left" if sg > 0 else "right"))
         if float(s.get("root") or 0):
             rx = gx - (0.4 if k in ("bevel", "j", "flare_bevel") else 0.0)
-            out.append(_txt((rx, y + sv * (hh - 0.9)), _g(s["root"]), h * 0.7))
+            out.append(_txt((rx, y + sv * (hh - 0.9)), num(s["root"]), h * 0.7))
         lvl = hh + 2.0
         if float(s.get("angle") or 0):
             out.append(_txt((gx, y + sv * lvl), f"{_g(s['angle'])}°", h * 0.9))
