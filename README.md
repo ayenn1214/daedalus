@@ -9,7 +9,7 @@ Parametric desktop CAD with an AI modelling copilot.<br>
 Python · Qt (PySide6) · OpenCASCADE (build123d / OCP) · VTK
 </p>
 
-<p align="center"><b>v3.1.2</b> · Windows (also runs on Linux/macOS) · <a href="#version-history">Version history</a></p>
+<p align="center"><b>v3.1.3</b> · Windows (also runs on Linux/macOS) · <a href="#version-history">Version history</a></p>
 
 <p align="center"><img src="docs/screenshot.png" width="860" alt="Daedalus main window"></p>
 
@@ -770,6 +770,7 @@ Daedalus's own. No SolidWorks code, icons, assets or trade dress are used — do
 
 | Version | Highlights |
 |---|---|
+| **3.1.3** | Weld on picked edges: dialog with all 16 AWS A2.4 weld types, presets, live symbol, field guide, edge check (D1.1 minimum fillet); solid fillet beads; groove welds cut the joint prep and fill with bead and crown (show welded / joint prep); contour shapes the bead; intermittent welds per AWS (weld at each end); weld tools follow document units (fractional inches, per-measurement units); DIMS: delete a project, optionally with its parts |
 | **3.1.2** | Fix: 3.1 didn't start on Python 3.11 (the installer's version) — two f-strings rewritten; tests now run on 3.11 |
 | **3.1.1** | Fix: matplotlib added to the requirements (configuration previews, shaded drawing views, lasso select) — the updater installs it |
 | **3.1.0** | Weldments: pierce points, custom profiles, per-corner mitre / butt, simple and coped trims, end-cap options, polygonal gussets, weld beads with symbols and weld table, cut-list editor, As Welded / As Machined · Assemblies (new Assembly menu): display states, visualization, hole / sketch / curve / chain patterns, collision moves, clearance and hole-alignment checks, MateXpert, new mates, copy with mates, replace, external references, Mate Controller, mate references, advanced selection, large-assembly mode, envelopes, smart fasteners, assembly cuts · Configurations (new Configure menu): derived configurations, design-table editor with Excel, Configuration Publisher, Defeature, SpeedPak, BOM types, sensors, templates, Pack and Go · Interface: tree folders / tags / freeze bar, command search, S bar, gestures, linked views, lasso and vertex select, video recording, appearances and decals, zebra and curvature · Drawings: hole / bend / design tables, weld symbols, datum targets, revision clouds, balloon stacks, crop / rotate / relative / alternate views, print to scale |
