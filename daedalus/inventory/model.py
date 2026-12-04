@@ -817,7 +817,7 @@ class Inventory:
                     src.setdefault(p["id"], [])
                     if via not in src[p["id"]]:
                         src[p["id"]].append(via)
-                if p.get("type") == "manufactured" and p.get("isWeldment") and depth < 20:
+                if p.get("type") == "manufactured" and (p.get("isWeldment") or p.get("isPcb")) and depth < 20:
                     for c in p.get("components") or []:
                         child = self.part(c.get("partId"))
                         if child:
@@ -836,7 +836,7 @@ class Inventory:
         def walk(p, depth, needed, qty_label, stock_override):
             on_hand = stock_override if stock_override is not None else num(p.get("currentStock"))
             out.append((p, depth, qty_label, needed, on_hand, stock_override is not None))
-            if p.get("type") == "manufactured" and p.get("isWeldment"):
+            if p.get("type") == "manufactured" and (p.get("isWeldment") or p.get("isPcb")):
                 for c in p.get("components") or []:
                     child = self.part(c.get("partId"))
                     if child:

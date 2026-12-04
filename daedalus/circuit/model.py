@@ -93,6 +93,19 @@ class Board:
     via_dia: float = 1.1
     corner_r: float = 2.0
     holes: list = field(default_factory=list)       # mounting holes [x, y, d]
+    outline: list = field(default_factory=list)     # custom shape [[x, y], ...] (board mm, from a sketch); [] = rectangle
+    cutouts: list = field(default_factory=list)     # internal cut-outs [[[x, y], ...], ...]
+    source: str = ""                                # sketch the outline came from
+
+    def shape(self):
+        """The board as a shapely polygon (custom outline with cut-outs, or the rounded rectangle)."""
+        from shapely.geometry import Polygon, box
+        if self.outline and len(self.outline) >= 3:
+            g = Polygon(self.outline, [c for c in self.cutouts if len(c) >= 3])
+            return g if g.is_valid else g.buffer(0)
+        g = box(0, 0, self.w, self.h)
+        r = min(self.corner_r, self.w / 2 - 0.01, self.h / 2 - 0.01)
+        return g.buffer(-r, join_style=1).buffer(r, 16) if r > 0 else g
 
     def to_dict(self):
         return dict(self.__dict__)
@@ -382,8 +395,12 @@ class Circuit:
             if p.defn.model in ("GND", "NET"):
                 continue
             k = (p.kind, p.value)
-            r = rows.setdefault(k, {"refs": [], "qty": 0, "part": p.defn.label, "value": p.value,
-                                    "footprint": p.defn.footprint, "description": p.defn.description})
+            label, value, desc = p.defn.label, p.value, p.defn.description
+            if p.kind in ("vdc", "vsin", "vpulse", "idc"):      # a simulation source is the board's supply input
+                label, value, desc = "Supply input terminal", "2-way 5.08 mm", f"Power in ({p.value} in simulation)"
+                k = ("supply_in", value)
+            r = rows.setdefault(k, {"refs": [], "qty": 0, "part": label, "value": value,
+                                    "footprint": p.defn.footprint, "description": desc})
             r["refs"].append(p.ref)
             r["qty"] += 1
         return [dict(r, refs=", ".join(r["refs"])) for r in rows.values()]

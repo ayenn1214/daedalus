@@ -125,6 +125,8 @@ def auto_place(c: Circuit, margin: float = 3.0, gap: float = 2.5, keep_placed: b
         used_w = max(used_w, x - gap)
         row_h = max(row_h, h)
     used_h = y + row_h + 2 * margin
+    if fit_board and b.outline:                             # a custom outline keeps its size
+        fit_board = False
     if fit_board:                                           # board = the placement plus the margin, routing room
         b.w = float(math.ceil(used_w + 2 * margin + 4))
         b.h = float(math.ceil(used_h + 4))
@@ -136,6 +138,48 @@ def auto_place(c: Circuit, margin: float = 3.0, gap: float = 2.5, keep_placed: b
             continue
         px, py = pos[p.ref]
         p.pcb = {"x": round(px + 2, 3), "y": round(top - py, 3), "rot": 0, "side": "top"}
+    if b.outline or b.holes:
+        legalize(c, [p for p in ps if not (keep_placed and p.pcb and p.ref not in pos)], gap=gap / 2)
+
+
+def legalize(c: Circuit, parts=None, gap: float = 1.0, step: float = 1.27):
+    """Move parts that sit off the board, on a cut-out / mounting hole or on another part to the nearest free spot
+    (spiral search on a grid)."""
+    from shapely.geometry import Point
+    from shapely.ops import unary_union
+    b = c.board
+    area = b.shape().buffer(-0.5)
+    blocked = unary_union([Point(x, y).buffer(d / 2 + 2.0) for x, y, d in b.holes]) if b.holes else None
+    parts = parts if parts is not None else [p for p in placed(c) if p.pcb]
+    fixed = [courtyard(p).buffer(gap / 2) for p in placed(c) if p.pcb and p not in parts]
+    maxr = int(max(b.w, b.h) / step) + 2
+    for p in parts:
+        x0, y0 = p.pcb["x"], p.pcb["y"]
+
+        def ok():
+            g = courtyard(p)
+            if not area.contains(g):
+                return False
+            if blocked is not None and g.intersects(blocked):
+                return False
+            gg = g.buffer(gap / 2)
+            return not any(gg.intersects(f) for f in fixed)
+        if not ok():
+            found = False
+            for r in range(1, maxr):
+                for i in range(-r, r + 1):
+                    for dx, dy in ((i, -r), (i, r), (-r, i), (r, i)):
+                        p.pcb["x"], p.pcb["y"] = round(x0 + dx * step, 3), round(y0 + dy * step, 3)
+                        if ok():
+                            found = True
+                            break
+                    if found:
+                        break
+                if found:
+                    break
+            if not found:
+                p.pcb["x"], p.pcb["y"] = x0, y0
+        fixed.append(courtyard(p).buffer(gap / 2))
 
 
 # ------------------------------------------------------------ connectivity on the board
@@ -219,6 +263,7 @@ def autoroute(c: Circuit, grid: float = 0.5, via_cost: float = 8.0, layers: tupl
     routed, failed = 0, []
     todo = sorted(ratsnest(c), key=lambda r: math.dist(r[1], r[2]))
     L = len(layers)
+    inside = None
 
     def cell(x, y):
         return (min(max(int(round(x / grid)), 0), nx - 1), min(max(int(round(y / grid)), 0), ny - 1))
@@ -254,6 +299,13 @@ def autoroute(c: Circuit, grid: float = 0.5, via_cost: float = 8.0, layers: tupl
             for iy in range(ny):
                 for ix in list(range(edge)) + list(range(nx - edge, nx)):
                     block[li][iy * nx + ix] = 1
+        if b.outline:                                          # custom outline: only inside it (and off cut-outs)
+            if inside is None:
+                inside = _inside_cells(b, nx, ny, grid, tw / 2 + 0.3)
+            for li in range(L):
+                for k in range(nx * ny):
+                    if not inside[k]:
+                        block[li][k] = 1
         s, g = cell(*a), cell(*bpt)
         starts = [(s[0], s[1], li) for li in range(L)]
         goals = {(g[0], g[1], li) for li in range(L)}
@@ -276,6 +328,18 @@ def autoroute(c: Circuit, grid: float = 0.5, via_cost: float = 8.0, layers: tupl
                 seg.append(cur)
         _emit(c, net, seg, layers, grid, a, bpt)
     return {"routed": routed, "failed": failed, "grid": grid}
+
+
+def _inside_cells(b, nx, ny, grid, inset):
+    from shapely.geometry import Point
+    from shapely.prepared import prep
+    g = prep(b.shape().buffer(-inset))
+    out = bytearray(nx * ny)
+    for iy in range(ny):
+        for ix in range(nx):
+            if g.contains(Point(ix * grid, iy * grid)):
+                out[iy * nx + ix] = 1
+    return out
 
 
 def _emit(c, net, seg, layers, grid, a, b):
@@ -350,7 +414,7 @@ def clear_routing(c: Circuit, net: str | None = None):
 # ------------------------------------------------------------ DRC
 def drc(c: Circuit) -> list[dict]:
     """Clearances between different nets, unrouted connections, parts off the board or overlapping."""
-    from shapely.geometry import LineString, Point, box
+    from shapely.geometry import LineString, Point
     b = c.board
     out = []
     items = []
@@ -373,7 +437,7 @@ def drc(c: Circuit) -> list[dict]:
                 x, y = gi.centroid.x, gi.centroid.y
                 out.append({"level": "error", "message": f"Clearance {d:.2f} mm < {b.clearance} between {di} and {dj}",
                             "x": round(x, 2), "y": round(y, 2)})
-    edge = box(0, 0, b.w, b.h)
+    edge = b.shape().buffer(0.01)
     cy = {}
     for p in placed(c):
         if not p.pcb:
@@ -478,10 +542,12 @@ def gerbers(c: Circuit) -> dict[str, str]:
     files[f"{c.name}-F_SilkS.gbr"] = _gerber(c.name, "Legend,Top", body, ap.table())
     ap, body = _Ap(), []
     body.append(f"D{ap.get('C,0.1000')}*")
-    pts = [(0, 0), (b.w, 0), (b.w, b.h), (0, b.h), (0, 0)]
-    body.append(f"X{_g(pts[0][0])}Y{_g(pts[0][1])}D02*")
-    for x, y in pts[1:]:
-        body.append(f"X{_g(x)}Y{_g(y)}D01*")
+    shp = b.shape()
+    for ring in [shp.exterior, *shp.interiors]:
+        pts = list(ring.coords)
+        body.append(f"X{_g(pts[0][0])}Y{_g(pts[0][1])}D02*")
+        for x, y in pts[1:]:
+            body.append(f"X{_g(x)}Y{_g(y)}D01*")
     files[f"{c.name}-Edge_Cuts.gbr"] = _gerber(c.name, "Profile,NP", body, ap.table())
     # Excellon drill (PTH)
     tools = {}
@@ -665,6 +731,9 @@ def optimize_size(c: Circuit, margin: float = 1.5, gap: float = 1.0, effort: int
     import copy as _copy
     if not placed(c):
         raise ValueError("No footprints to place")
+    if c.board.outline:
+        raise ValueError(f"The board takes its shape from {c.board.source or 'a sketch'}; clear the outline to let "
+                         "the optimiser size it")
     if not any(p.pcb for p in placed(c)):
         auto_place(c)
     before = (c.board.w, c.board.h)

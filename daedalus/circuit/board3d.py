@@ -75,12 +75,17 @@ def board_solid(c: Circuit, what: str = "both", copper: bool = True):
     t = b.thickness
     shapes = []
     if what in ("board", "both"):
-        blank = Box(b.w, b.h, t, align=(Align.MIN, Align.MIN, Align.MIN))
-        if b.corner_r > 0:
-            try:
-                blank = blank.fillet(min(b.corner_r, b.w / 2 - 0.1, b.h / 2 - 0.1), blank.edges().filter_by(Axis.Z))
-            except Exception:  # noqa: BLE001
-                pass
+        if b.outline:
+            blank = _extrude_poly(b.shape(), 0.0, t)
+            if blank is None:
+                raise ValueError("The board outline isn't a clean closed shape")
+        else:
+            blank = Box(b.w, b.h, t, align=(Align.MIN, Align.MIN, Align.MIN))
+            if b.corner_r > 0:
+                try:
+                    blank = blank.fillet(min(b.corner_r, b.w / 2 - 0.1, b.h / 2 - 0.1), blank.edges().filter_by(Axis.Z))
+                except Exception:  # noqa: BLE001
+                    pass
         holes = [(p.x, p.y, p.drill) for p in PCB.pads(c) if p.drill > 0] + \
                 [(v["x"], v["y"], v.get("drill", b.via_drill)) for v in c.vias] + [(x, y, d) for x, y, d in b.holes]
         if holes:

@@ -304,3 +304,108 @@ def test_mcu_tool_and_dialog(qapp):
     assert dlg.check()
     dlg.ed.setPlainText("void loop( {")
     assert not dlg.check()
+
+
+# ------------------------------------------------------------------ links to the 3D model and DIMS
+def _outline_doc():
+    d = Document()
+    d.add("sketch", {"plane": "XY", "entities": [
+        {"type": "rect", "x": 30, "y": 20, "w": 60, "h": 40},
+        {"type": "circle", "x": 4, "y": 4, "r": 1.6, "mode": "subtract"},
+        {"type": "circle", "x": 56, "y": 4, "r": 1.6, "mode": "subtract"},
+        {"type": "circle", "x": 56, "y": 36, "r": 1.6, "mode": "subtract"},
+        {"type": "circle", "x": 4, "y": 36, "r": 1.6, "mode": "subtract"},
+        {"type": "circle", "x": 30, "y": 32, "r": 5, "mode": "subtract"}]})
+    return d
+
+
+def test_outline_from_sketch_and_board(tmp_path):
+    from daedalus.circuit.link3d import apply_outline, outline_from_sketch
+    from daedalus.circuit.board3d import board_solid
+    d = _outline_doc()
+    o = outline_from_sketch(d, "Sketch1")
+    assert (o["w"], o["h"]) == (60, 40) and len(o["holes"]) == 4 and len(o["cutouts"]) == 1
+    assert sorted(h[2] for h in o["holes"]) == [3.2] * 4
+    c = led_driver()
+    apply_outline(c, o, "Sketch1")
+    PCB.auto_place(c)
+    assert (c.board.w, c.board.h) == (60, 40)                    # the outline keeps its size
+    PCB.autoroute(c)
+    assert not PCB.ratsnest(c)
+    assert not [e for e in PCB.drc(c) if "off the board" in e["message"] or "Unrouted" in e["message"]]
+    edge = PCB.gerbers(c)["Driver-Edge_Cuts.gbr"]
+    assert edge.count("D02*") == 2                               # outline + the cut-out
+    vol = board_solid(c, "board", copper=False).volume
+    assert vol == pytest.approx((60 * 40 - math.pi * 25) * 1.6, rel=0.05)
+    with pytest.raises(ValueError, match="shape from"):
+        PCB.optimize_size(c)
+
+
+def test_sync_and_mount():
+    from daedalus.circuit.feature import board_to_model
+    from daedalus.circuit.link3d import corner_holes, mount_board, planar_faces, sync_boards
+    d = Document()
+    d.add("sketch", {"plane": "XY", "entities": [{"type": "rect", "x": 0, "y": 0, "w": 120, "h": 90}]})
+    d.add("extrude", {"sketch": "Sketch1", "depth": 5})
+    c = led_driver()
+    PCB.auto_place(c)
+    corner_holes(c)
+    PCB.autoroute(c)
+    put_circuit(d, c)
+    f = board_to_model(d, c)
+    assert sync_boards(d, c) == []
+    c.part("R1").pcb["x"] += 1.27
+    assert sync_boards(d, c) == [f.name]
+    top = planar_faces(d, "Object1")
+    face = next(r for r in top if r["normal"][2] > 0.99)
+    r = mount_board(d, c, "Object1", face["index"], standoff=6.0)
+    bb = d.result.bodies["PCB Driver"].bounding_box()
+    from daedalus.core import assembly as A
+    import numpy as np
+    M = A.pose_matrix(d.obj("PCB Driver").pose)
+    z0 = (M @ np.array([0, 0, 0, 1.0]))[2]
+    assert z0 == pytest.approx(11.0, abs=1e-6) and bb.size.Z > 1.6
+    assert r["standoffs"] == "Standoffs Driver" and d.result.bodies["Standoffs Driver"].volume > 4 * 40
+    rows = d.bom()
+    pcb_row = next(x for x in rows if x.get("pcb"))
+    assert "PCB" in pcb_row["description"] and "components" in pcb_row["description"]
+
+
+def test_dims_links():
+    from daedalus.circuit import dims as D
+    from daedalus.inventory.model import Inventory, new_part
+    inv = Inventory()
+    inv.parts.append(new_part(type="purchased", name="Resistor 10k", category="Electronics", currentStock=50,
+                              unitCost=0.02))
+    inv.parts.append(new_part(type="purchased", name="NPN transistor 2N3904", partNumber="2N3904",
+                              category="Electronics", currentStock=1, unitCost=0.15))
+    c = led_driver()
+    r = D.auto_link(inv, c)
+    assert len(r["linked"]) == 2 and len(r["missing"]) == 3
+    s = D.stock_check(inv, c, 3)
+    by = {x["refs"]: x for x in s["rows"]}
+    assert by["R1"]["status"] == "ok" and by["Q1"]["short"] == 2 and s["buildable"] == 0
+    assert s["total_cost"] == pytest.approx(3 * 0.02 + 3 * 0.15)
+    assert len(D.create_missing(inv, c)) == 3 and len(inv.parts) == 5
+    out = D.send_bom(inv, c, "Blinker", 10)
+    assert out["added"] == [] and len(out["linked"]) == 5
+    assert D.stock_check(inv, c, 1)["rows"][0]["dims_id"]
+
+
+def test_model_bom_sends_pcb_with_components():
+    from daedalus.circuit.feature import board_to_model
+    from daedalus.inventory.cad import send_bom
+    from daedalus.inventory.model import Inventory
+    d = Document()
+    c = led_driver()
+    PCB.auto_place(c)
+    put_circuit(d, c)
+    board_to_model(d, c)
+    inv = Inventory()
+    r = send_bom(inv, d, "Product", 2)
+    pcb = next(p for p in inv.parts if p.get("isPcb"))
+    assert len(pcb["components"]) == 5 and pcb["category"] == "PCB assembly"
+    rows = inv.project_rows(r["projectId"])
+    names = [row[0]["name"] for row in rows]
+    assert any("2N3904" in n or "NPN" in n for n in names)
+    assert get_circuit(d, "Driver").parts[1].params.get("dims_id")

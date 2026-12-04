@@ -22,7 +22,13 @@ TOOL = {
         "-3 dB point) | spice (netlist text) | "
         "board (w, h mm, track, clearance, thickness) | auto_place | place (ref, x, y mm, rot, side top|bottom) | "
         "autoroute | optimize_size (margin, gap, max_aspect, effort: smallest board that routes with a clean DRC; returns before/after size) | clear_routing | drc | gerbers (path .zip) | export_schematic (path .svg/.pdf) | "
-        "to_3d (what both|board|components → the board as a solid in its own object 'PCB <circuit>'). "
+        "to_3d (what both|board|components → the board as a solid in its own object 'PCB <circuit>') | "
+        "sync_3d (update the 3D board from the circuit) | outline (sketch: board shape from a sketch in the model, "
+        "circles → mounting holes; sketch '' = rectangle) | corner_holes | faces (object → its planar faces) | "
+        "mount (target object, face_index, standoff mm, spin °, standoffs true: board placed on that face with "
+        "spacers) | dims_stock (boards → per part: DIMS part, stock, bin, short, cost; buildable count) | "
+        "dims_link (auto-link parts to DIMS; or ref + dims_id to link one, dims_id '' unlinks) | dims_create "
+        "(add missing parts to DIMS) | dims_send (project, boards: allocate the BOM). "
         "Parts: resistor, capacitor, capacitor_pol, inductor, potentiometer, fuse, crystal, diode, diode_power, "
         "zener, led_red/green/blue/yellow/white, npn, pnp, nmos, pmos, opamp, reg_7805, ne555, arduino_uno, "
         "arduino_nano, vdc, vsin, vpulse, idc, battery, gnd, pwr_vcc/p5v/p3v3/p12v/vbat, switch, button, lamp, "
@@ -33,17 +39,20 @@ TOOL = {
         "action": {"type": "string", "enum": ["library", "list", "new", "delete", "get", "add_part", "set_part",
                                               "remove_part", "connect", "wire", "label", "annotate", "erc", "nets",
                                               "bom", "program", "examples", "simulate", "spice", "board", "auto_place", "place", "autoroute", "optimize_size",
-                                              "clear_routing", "drc", "gerbers", "export_schematic", "to_3d"]},
+                                              "clear_routing", "drc", "gerbers", "export_schematic", "to_3d", "sync_3d",
+                                              "outline", "corner_holes", "faces", "mount", "dims_stock", "dims_link",
+                                              "dims_create", "dims_send"]},
         "circuit": S, "search": S, "kind": S, "x": N, "y": N, "rot": N, "mirror": {"type": "boolean"}, "value": S,
         "ref": S, "new_ref": S, "params": {"type": "object"}, "pairs": {"type": "array", "items": {"type": "array"}},
         "points": {"type": "array", "items": {"type": "array"}}, "name": S, "analysis": S, "tstop": N, "steps": N,
         "fstart": N, "fstop": N, "points_ac": N, "source": S, "w": N, "h": N, "track": N, "clearance": N,
-        "thickness": N, "side": S, "path": S, "what": S, "margin": N, "gap": N, "max_aspect": N, "effort": N, "code": S, "pwm": S},
+        "thickness": N, "side": S, "path": S, "what": S, "margin": N, "gap": N, "max_aspect": N, "effort": N, "code": S, "pwm": S, "sketch": S, "object": S, "target": S, "face_index": N,
+        "standoff": N, "spin": N, "standoffs": {"type": "boolean"}, "boards": N, "project": S, "dims_id": S},
         "required": ["action"]},
 }
 
 
-def run(doc, args: dict) -> str:
+def run(doc, args: dict, dims_page=None) -> str:
     from ..circuit import parts as P
     from ..circuit import pcb as PCB
     from ..circuit.model import circuits, delete_circuit, get_circuit, new_circuit, put_circuit
@@ -213,6 +222,55 @@ def run(doc, args: dict) -> str:
         f = board_to_model(doc, c, args.get("what", "both"))
         out.update(feature=f.name, object=f.obj, error=doc.result.errors.get(f.name))
         return J(out)
+    elif a == "sync_3d":
+        from ..circuit.link3d import sync_boards
+        out["updated"] = sync_boards(doc, c)
+        return J(out)
+    elif a == "outline":
+        from ..circuit.link3d import apply_outline, clear_outline, outline_from_sketch
+        if args.get("sketch"):
+            o = outline_from_sketch(doc, args["sketch"])
+            apply_outline(c, o, args["sketch"])
+            out.update(board=[o["w"], o["h"]], holes=o["holes"], cutouts=len(o["cutouts"]))
+        else:
+            clear_outline(c)
+    elif a == "corner_holes":
+        from ..circuit.link3d import corner_holes
+        corner_holes(c)
+        out["holes"] = c.board.holes
+    elif a == "faces":
+        from ..circuit.link3d import planar_faces
+        out["faces"] = planar_faces(doc, args.get("object") or args.get("target"))
+        return J(out)
+    elif a == "mount":
+        from ..circuit.link3d import mount_board
+        put_circuit(doc, c)
+        out.update(mount_board(doc, c, args["target"], int(args["face_index"]), float(args.get("standoff", 5.0)),
+                               float(args.get("spin", 0.0)), standoffs=bool(args.get("standoffs", True))))
+    elif a in ("dims_stock", "dims_link", "dims_create", "dims_send"):
+        from ..circuit import dims as D
+        inv = getattr(dims_page, "inv", None)
+        if inv is None:
+            return J({"ok": False, "error": "DIMS isn't open in this Daedalus window"})
+        if a == "dims_stock":
+            out.update(D.stock_check(inv, c, float(args.get("boards", 1))))
+            return J(out)
+        before = inv.dump_values() if hasattr(inv, "dump_values") else None
+        if a == "dims_link":
+            if args.get("ref"):
+                D.link(c, args["ref"], args.get("dims_id") or None)
+            else:
+                out.update(D.auto_link(inv, c))
+        elif a == "dims_create":
+            out["created"] = D.create_missing(inv, c)
+        else:
+            r = D.send_bom(inv, c, args.get("project") or c.name, float(args.get("boards", 1)))
+            out.update(project=r["project"], added=r["added"], linked=r["linked"])
+        if a != "dims_link" and hasattr(dims_page, "commit"):
+            def undo():
+                inv.load_values(before)
+                dims_page.commit("Circuit change undone")
+            dims_page.commit(f"Circuit {c.name}: {a.replace('dims_', '')}", undo)
     else:
         return J({"ok": False, "error": f"unknown action {a}"})
     put_circuit(doc, c)

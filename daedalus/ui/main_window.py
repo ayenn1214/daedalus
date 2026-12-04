@@ -260,6 +260,9 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentIndex(self.HOME)
 
     def _stack_changed(self, i):
+        if getattr(self, "_last_stack", None) == getattr(self, "CIRCUIT", -1) and i != self.CIRCUIT:
+            self.circuit_page.sync_3d()                  # leaving the circuit: bring the 3D board up to date
+        self._last_stack = i
         home = i == self.HOME
         if home:
             self._copilot_was = self.copilot_dock.isVisible()

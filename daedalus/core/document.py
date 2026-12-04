@@ -2040,6 +2040,7 @@ class Document(Tree31Mixin, Config31Mixin, Asm31Mixin, Drawing31Mixin, V28Mixin,
             b = self.result.bodies.get(o.name)
             if b is None or o.envelope or o.suppressed:
                 continue
+            pcb_name = None
             m = self.material_of(o.name)
             mass = b.volume * m.density / 1e6
             src = self.obj(o.instance_of) if o.instance_of and self.has_obj(o.instance_of) else None
@@ -2074,6 +2075,16 @@ class Document(Tree31Mixin, Config31Mixin, Asm31Mixin, Drawing31Mixin, V28Mixin,
                 frames = [f for f in self.features if f.obj == o.name and f.TYPE == "frame"]
                 if frames:
                     desc = "Weldment: " + ", ".join(f.summary() for f in frames)
+                pcbs = [f for f in self.features if f.obj == o.name and f.TYPE == "pcb_board" and not f.suppressed]
+                pcb_name = pcbs[0].params.get("circuit") if pcbs else None
+                if pcb_name:
+                    try:
+                        from ..circuit.model import get_circuit
+                        cc = get_circuit(self, pcb_name)
+                        ncomp = sum(r["qty"] for r in cc.bom())
+                        desc = f"PCB {cc.board.w:g} × {cc.board.h:g} mm, {ncomp} components (circuit {pcb_name})"
+                    except KeyError:
+                        pcb_name = None
                 unit = mass * m.price() * 1.15
             part = o.part_no or (key[1] if key[0] == "obj" else o.name)
             r = rows.setdefault(key, {"part": part, "description": desc, "material": m.name,
@@ -2081,6 +2092,8 @@ class Document(Tree31Mixin, Config31Mixin, Asm31Mixin, Drawing31Mixin, V28Mixin,
                                       "objects": []})
             if (o.source or {}).get("system") == "inventory":
                 r["inventory_id"] = o.source.get("id")
+            if key[0] == "obj" and not o.part_no and pcb_name:
+                r["pcb"] = pcb_name
             if o.std:
                 r["standard"] = {"id": o.std.get("id"), "name": o.std.get("name"), "kind": o.std.get("kind"),
                                  "vendor": o.std.get("vendor"), "category": o.std.get("category")}

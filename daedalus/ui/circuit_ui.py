@@ -548,7 +548,18 @@ class PcbCanvas(QWidget):
         b = self.c.board
         p.setPen(QPen(QColor("#d0c040"), 1.5))
         p.setBrush(QColor("#0d3b1f"))
-        p.drawRoundedRect(QRectF(self.w2s(0, b.h), self.w2s(b.w, 0)), b.corner_r * self.scale, b.corner_r * self.scale)
+        shp = b.shape()
+        path = QPainterPath()
+        for ring in [shp.exterior, *shp.interiors]:
+            pts = [self.w2s(x, y) for x, y in ring.coords]
+            path.moveTo(pts[0])
+            for q in pts[1:]:
+                path.lineTo(q)
+            path.closeSubpath()
+        p.drawPath(path)
+        for hx, hy, hd in b.holes:
+            p.setBrush(QColor("#101418"))
+            p.drawEllipse(self.w2s(hx, hy), hd / 2 * self.scale, hd / 2 * self.scale)
         pads = PCB.pads(self.c)
         cols = {"top": QColor(200, 60, 50, 220), "bottom": QColor(60, 110, 220, 200)}
         for layer in ("bottom", "top"):
@@ -964,7 +975,7 @@ class CircuitPage(QWidget):
         h = QHBoxLayout(bar)
         h.setContentsMargins(6, 3, 6, 3)
         back = QPushButton("◀ 3D model")
-        back.clicked.connect(self.closed.emit)
+        back.clicked.connect(self.leave)
         h.addWidget(back)
         self.box = QComboBox()
         self.box.setMinimumWidth(140)
@@ -1038,7 +1049,7 @@ class CircuitPage(QWidget):
             row.addWidget(b)
         rv.addLayout(row)
         row = QHBoxLayout()
-        for text, fn in (("Export SVG/PDF…", self.export_schematic), ("BOM → DIMS…", self.bom_to_dims)):
+        for text, fn in (("Export SVG/PDF…", self.export_schematic), ("DIMS…", self.dims_dialog)):
             b = QPushButton(text)
             b.clicked.connect(fn)
             row.addWidget(b)
@@ -1088,7 +1099,11 @@ class CircuitPage(QWidget):
                 ("Clear routing", "Remove all tracks and vias", self.clear_routing),
                 ("DRC", "Design rule check: clearances, unrouted, off-board, overlaps", self.drc),
                 ("Gerbers + drill…", "Zip of Gerber RS-274X layers and Excellon drill, for a board house", self.gerbers),
-                ("Board → 3D model", "Add the board (with parts) to the 3D model as its own object", self.to_3d)):
+                ("Outline from sketch…", "Shape the board from a sketch in the 3D model (circles become mounting "
+                 "holes)", self.outline_from_sketch),
+                ("Corner holes", "M3 mounting holes at the corners", self.corner_holes),
+                ("Board → 3D model", "Add the board (with parts) to the 3D model as its own object", self.to_3d),
+                ("Mount on part…", "Place the 3D board on a face of another part, with standoffs", self.mount)):
             b = QPushButton(text)
             b.setToolTip(tip)
             b.clicked.connect(fn)
@@ -1294,6 +1309,25 @@ class CircuitPage(QWidget):
                 le = QLineEdit(str(cur))
                 le.editingFinished.connect(lambda le=le, k=k: self._set_param(p, k, le.text().strip()))
                 self.props.addRow(k, le)
+        if d.model not in ("GND", "NET"):
+            inv = self._inv()
+            did = p.params.get("dims_id")
+            hit = next((q for q in inv.parts if q.get("id") == did), None) if (inv and did) else None
+            txt = (f"<b>{hit.get('name')}</b> · stock {hit.get('currentStock', 0):g}"
+                   + (f" · {inv.location_label_for(hit.get('locationId'))}" if hit.get("locationId") else "")) if hit \
+                else ("<span style='color:gray'>not linked</span>" if inv else "<span style='color:gray'>DIMS not open</span>")
+            row = QWidget()
+            rh = QHBoxLayout(row)
+            rh.setContentsMargins(0, 0, 0, 0)
+            lab = QLabel(txt)
+            lab.setWordWrap(True)
+            rh.addWidget(lab, 1)
+            if inv:
+                lk = QToolButton()
+                lk.setText("Link…")
+                lk.clicked.connect(lambda: self.link_part(p.ref))
+                rh.addWidget(lk)
+            self.props.addRow("DIMS", row)
         pins = ", ".join(f"{n}:{nm}" for n, nm, *_ in d.pins)
         lab = QLabel(f"Pins {pins}<br>Footprint {d.footprint or '—'}")
         lab.setWordWrap(True)
@@ -1393,6 +1427,40 @@ class CircuitPage(QWidget):
             page.commit("Circuit BOM undone")
         page.commit(f"Circuit BOM → {r['project']}: {len(r['added'])} new parts, {len(r['linked'])} linked", undo)
         self._status(f"BOM sent to DIMS project {r['project']}")
+
+    # ------------------------------------------------------------ DIMS
+    def _inv(self):
+        page = getattr(self.window(), "inventory_page", None)
+        return getattr(page, "inv", None)
+
+    def _dims_commit(self, what, before):
+        page = getattr(self.window(), "inventory_page", None)
+        if page is None:
+            return
+
+        def undo():
+            page.inv.load_values(before)
+            page.commit(f"{what} undone")
+        page.commit(what, undo)
+
+    def link_part(self, ref):
+        inv = self._inv()
+        if inv is None:
+            return
+        part = self.c.part(ref)
+        dlg = DimsPickDialog(inv, f"{part.defn.label} {part.value}", self)
+        if dlg.exec():
+            from ..circuit.dims import link
+            link(self.c, ref, dlg.picked)
+            self._changed(f"{ref}: DIMS link")
+            self._show_props(("part", ref))
+
+    def dims_dialog(self):
+        inv = self._inv()
+        if inv is None:
+            return QMessageBox.information(self, "DIMS", "DIMS isn't available in this window.")
+        DimsDialog(self, inv).exec()
+        self._show_props(self.sch.sel)
 
     def export_schematic(self):
         p, _ = QFileDialog.getSaveFileName(self, "Export schematic", f"{self.c.name}.svg", "SVG (*.svg);;PDF (*.pdf)")
@@ -1504,6 +1572,64 @@ class CircuitPage(QWidget):
             PCB.export_gerbers(self.c, p)
             self._status(f"Saved {p}")
 
+    # ------------------------------------------------------------ 3D model links
+    def leave(self):
+        self.sync_3d()
+        self.closed.emit()
+
+    def sync_3d(self):
+        from ..circuit.link3d import sync_boards
+        try:
+            done = sync_boards(self._doc(), self.c)
+        except Exception as e:  # noqa: BLE001
+            return self._status(f"3D board not updated: {e}")
+        if done:
+            self._status(f"3D board updated ({', '.join(done)})")
+
+    def outline_from_sketch(self):
+        from ..circuit.link3d import apply_outline, clear_outline, outline_from_sketch, sketches
+        names = sketches(self._doc())
+        items = ["(rectangle — no sketch)"] + names
+        cur = self.c.board.source if self.c.board.source in names else items[0]
+        name, ok = QInputDialog.getItem(self, "Board outline", "Sketch (its closed profile becomes the board; "
+                                        "small circles become mounting holes):", items, items.index(cur), False)
+        if not ok:
+            return
+        if name == items[0]:
+            clear_outline(self.c)
+            self._changed("Board outline cleared")
+        else:
+            try:
+                o = outline_from_sketch(self._doc(), name)
+            except ValueError as e:
+                return QMessageBox.warning(self, "Board outline", str(e))
+            apply_outline(self.c, o, name)
+            self._changed(f"Board outline from {name}: {o['w']:g} × {o['h']:g} mm, {len(o['holes'])} holes")
+        self._sync_board_fields()
+        self.pcbv.fit()
+
+    def corner_holes(self):
+        from ..circuit.link3d import corner_holes
+        corner_holes(self.c)
+        self._changed("Corner mounting holes")
+
+    def mount(self):
+        from ..circuit.link3d import board_features
+        doc = self._doc()
+        if not board_features(doc, self.c.name):
+            self.to_3d()
+        dlg = MountDialog(doc, self.c, self)
+        if not dlg.exec():
+            return
+        from ..circuit.link3d import mount_board
+        try:
+            r = mount_board(doc, self.c, **dlg.values())
+        except Exception as e:  # noqa: BLE001
+            return QMessageBox.warning(self, "Mount board", str(e))
+        self._status(f"{r['object']} on {dlg.values()['target']} ({r['face']})"
+                     + (f", standoffs in {r['standoffs']}" if r["standoffs"] else ""))
+        self.board_requested.emit(r["object"])
+
     def to_3d(self):
         if not any(p.pcb for p in PCB.placed(self.c)):
             return QMessageBox.information(self, "Board", "Place the footprints first (Auto-place).")
@@ -1594,6 +1720,203 @@ class ProgramDialog(_QDialog):
             self.msg.setStyleSheet("color:#c0392b")
             self.msg.setText(f"⛔ {e}")
             return False
+
+
+class DimsPickDialog(_QDialog):
+    """Pick an inventory part to link a schematic part to."""
+
+    def __init__(self, inv, hint: str, parent=None):
+        super().__init__(parent)
+        from PySide6.QtWidgets import QDialogButtonBox
+        self.inv, self.picked = inv, None
+        self.setWindowTitle("Link to a DIMS part")
+        self.resize(560, 480)
+        v = QVBoxLayout(self)
+        self.q = QLineEdit(hint.split()[-1] if hint else "")
+        self.q.setPlaceholderText("Search name, part number, category…")
+        self.q.textChanged.connect(self.fill)
+        v.addWidget(self.q)
+        self.lst = QListWidget()
+        self.lst.itemDoubleClicked.connect(lambda _i: self.accept())
+        v.addWidget(self.lst, 1)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        unlink = bb.addButton("Unlink", QDialogButtonBox.ResetRole)
+        unlink.clicked.connect(self._unlink)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        v.addWidget(bb)
+        self.fill()
+
+    def fill(self):
+        t = self.q.text().lower().strip()
+        self.lst.clear()
+        for p in sorted(self.inv.parts, key=lambda p: (p.get("category") != "Electronics", p.get("name", "").lower())):
+            hay = " ".join(str(p.get(k, "")) for k in ("name", "partNumber", "category", "notes")).lower()
+            if t and t not in hay:
+                continue
+            it = QListWidgetItem(f"{p.get('name')}  ·  {p.get('partNumber') or '—'}  ·  stock {p.get('currentStock', 0):g}")
+            it.setData(Qt.UserRole, p["id"])
+            self.lst.addItem(it)
+            if self.lst.count() >= 400:
+                break
+
+    def _unlink(self):
+        self.picked = None
+        self.done(1)
+
+    def accept(self):
+        it = self.lst.currentItem()
+        if it is None:
+            return
+        self.picked = it.data(Qt.UserRole)
+        super().accept()
+
+
+class DimsDialog(_QDialog):
+    """Stock check of the circuit's BOM against DIMS, with linking, creating parts and allocation to a project."""
+
+    def __init__(self, page, inv):
+        super().__init__(page)
+        from PySide6.QtWidgets import QDialogButtonBox
+        self.page, self.inv = page, inv
+        self.setWindowTitle(f"DIMS — {page.c.name}")
+        self.resize(1050, 560)
+        v = QVBoxLayout(self)
+        top = QHBoxLayout()
+        top.addWidget(QLabel("Boards to build"))
+        self.n = QSpinBox()
+        self.n.setRange(1, 100000)
+        self.n.valueChanged.connect(self.fill)
+        top.addWidget(self.n)
+        for text, tip, fn in (("Auto-link", "Link every part DIMS already has (part number or name)", self.auto),
+                              ("Create missing", "Add the parts DIMS doesn't have (0 stock) and link them", self.create),
+                              ("Send to project…", "Allocate the BOM × boards to a DIMS project", self.send)):
+            b = QPushButton(text)
+            b.setToolTip(tip)
+            b.clicked.connect(fn)
+            top.addWidget(b)
+        top.addStretch(1)
+        v.addLayout(top)
+        self.table = QTableWidget(0, 10)
+        self.table.setHorizontalHeaderLabels(["Refs", "Part", "Value", "Need", "DIMS part", "In stock", "Bin", "Short",
+                                              "Unit", "Line"])
+        self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.cellDoubleClicked.connect(self._row_link)
+        v.addWidget(self.table, 1)
+        self.sum = QLabel()
+        v.addWidget(self.sum)
+        bb = QDialogButtonBox(QDialogButtonBox.Close)
+        bb.rejected.connect(self.reject)
+        bb.accepted.connect(self.accept)
+        v.addWidget(bb)
+        self.fill()
+
+    def fill(self):
+        from ..circuit.dims import stock_check
+        r = stock_check(self.inv, self.page.c, self.n.value())
+        self.rows = r["rows"]
+        self.table.setRowCount(len(self.rows))
+        cols = {"ok": QColor(60, 170, 90, 60), "short": QColor(230, 170, 40, 80), "not in DIMS": QColor(220, 70, 60, 70)}
+        for i, row in enumerate(self.rows):
+            vals = [row["refs"], row["part"], row["value"], f"{row['needed']:g}", row["dims_part"] or "— double-click to link",
+                    "" if row["in_stock"] is None else f"{row['in_stock']:g}", row["bin"],
+                    f"{row['short']:g}" if row["short"] else "", f"{row['unit_cost']:.2f}" if row["unit_cost"] else "",
+                    f"{row['line_cost']:.2f}" if row["line_cost"] else ""]
+            for j, val in enumerate(vals):
+                it = QTableWidgetItem(val)
+                it.setBackground(cols[row["status"]])
+                self.table.setItem(i, j, it)
+        self.table.resizeColumnsToContents()
+        self.sum.setText(f"<b>{r['problems']}</b> line(s) short or missing · buildable now: <b>{r['buildable']}</b> "
+                         f"board(s) · parts cost <b>{r['total_cost']:.2f}</b> ({r['cost_per_board']:.2f} per board)")
+
+    def _row_link(self, i, _j):
+        self.page.link_part(self.rows[i]["refs"].split(", ")[0])
+        self.fill()
+
+    def auto(self):
+        from ..circuit.dims import auto_link
+        r = auto_link(self.inv, self.page.c)
+        self.page._changed(f"DIMS: {len(r['linked'])} linked, {len(r['missing'])} not in DIMS")
+        self.fill()
+
+    def create(self):
+        from ..circuit.dims import create_missing
+        before = self.inv.dump_values()
+        made = create_missing(self.inv, self.page.c)
+        if made:
+            self.page._dims_commit(f"Circuit {self.page.c.name}: {len(made)} parts added to DIMS", before)
+            self.page._changed("DIMS links")
+        self.fill()
+
+    def send(self):
+        from ..circuit.dims import send_bom
+        name, ok = QInputDialog.getText(self, "Send to project", "DIMS project:", text=self.page.c.name)
+        if not ok or not name.strip():
+            return
+        before = self.inv.dump_values()
+        try:
+            r = send_bom(self.inv, self.page.c, name.strip(), float(self.n.value()))
+        except ValueError as e:
+            return QMessageBox.warning(self, "DIMS", str(e))
+        self.page._dims_commit(f"Circuit BOM → {r['project']}: {len(r['added'])} new, {len(r['linked'])} linked", before)
+        self.page._changed("DIMS links")
+        self.fill()
+
+
+class MountDialog(_QDialog):
+    """Pick the part and face to mount the 3D board on."""
+
+    def __init__(self, doc, c, parent=None):
+        super().__init__(parent)
+        from PySide6.QtWidgets import QDialogButtonBox
+        from ..circuit.link3d import board_features
+        self.doc, self.c = doc, c
+        self.setWindowTitle("Mount board on a part")
+        f = QFormLayout(self)
+        own = {x.obj for x in board_features(doc, c.name)} | {f"Standoffs {c.name}"}
+        self.obj = QComboBox()
+        self.obj.addItems([o.name for o in doc.objects if o.name not in own and o.name in doc.result.bodies])
+        self.obj.currentTextChanged.connect(self._faces)
+        self.face = QComboBox()
+        self.standoff = QDoubleSpinBox()
+        self.standoff.setRange(0, 200)
+        self.standoff.setValue(5.0)
+        self.standoff.setSuffix(" mm")
+        self.spin = QComboBox()
+        self.spin.addItems(["0", "90", "180", "270"])
+        self.dx, self.dy = QDoubleSpinBox(), QDoubleSpinBox()
+        for sb in (self.dx, self.dy):
+            sb.setRange(-2000, 2000)
+            sb.setSuffix(" mm")
+        self.posts = QCheckBox("Make standoffs at the mounting holes")
+        self.posts.setChecked(bool(c.board.holes))
+        self.posts.setEnabled(bool(c.board.holes))
+        f.addRow("Part", self.obj)
+        f.addRow("Face", self.face)
+        f.addRow("Standoff height", self.standoff)
+        f.addRow("Turn (°)", self.spin)
+        f.addRow("Shift along board X", self.dx)
+        f.addRow("Shift along board Y", self.dy)
+        f.addRow(self.posts)
+        if not c.board.holes:
+            f.addRow(QLabel("<span style='color:gray'>No mounting holes — add Corner holes for standoffs.</span>"))
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        f.addRow(bb)
+        self._faces(self.obj.currentText())
+
+    def _faces(self, obj):
+        from ..circuit.link3d import planar_faces
+        self.face.clear()
+        for r in planar_faces(self.doc, obj):
+            self.face.addItem(f"{r['label']}  (#{r['index']})", r["index"])
+
+    def values(self):
+        return {"target": self.obj.currentText(), "face_index": self.face.currentData(),
+                "standoff": self.standoff.value(), "spin": float(self.spin.currentText()),
+                "offset": (self.dx.value(), self.dy.value()), "standoffs": self.posts.isChecked()}
 
 
 def _num(text, default):

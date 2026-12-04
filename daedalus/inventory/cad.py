@@ -185,6 +185,19 @@ def send_bom(inv: Inventory, doc, project: str, units: float | None = None, weld
                     comps.append({"partId": mp["id"], "qty": mq})
                 p["isWeldment"] = True
                 p["components"] = comps
+        if row.get("pcb"):                               # a PCB: its electronic components as children
+            try:
+                from ..circuit.dims import board_components
+                from ..circuit.model import get_circuit, put_circuit
+                cc = get_circuit(doc, row["pcb"])
+                before = {q["id"] for q in inv.parts}
+                p["components"] = board_components(inv, cc)
+                p["isPcb"] = True
+                p["category"] = p.get("category") or "PCB assembly"
+                added += [q["name"] for q in inv.parts if q["id"] not in before]
+                put_circuit(doc, cc)                     # remember the links
+            except KeyError:
+                pass
         rows.append({"part": p["name"], "id": p["id"], "qty_per_unit": qty})
     return {"project": project, "projectId": pid, "added": added, "linked": linked, "rows": rows,
             "units": inv.project_qty(pid)}

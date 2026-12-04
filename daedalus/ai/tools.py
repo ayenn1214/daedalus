@@ -1166,6 +1166,9 @@ class ToolExecutor:
                 out = run28(self.doc, name, args)
                 if out is not None:
                     return out, False
+            if name == "circuit":
+                from .tools_circuit import run as _run_circuit
+                return _run_circuit(self.doc, args, dims_page=getattr(self, "dims_page", None)), False
             if name in _NAMES31:
                 out = run31(self.doc, name, args)
                 if out is not None:
