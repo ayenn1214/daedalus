@@ -17,7 +17,7 @@ TOOL = {
         "new_ref/params) | remove_part (ref) | connect (pairs [['R1.2','Q1.B'], ...] — pins by number or name; routes "
         "a wire, or net labels when no clean route exists) | wire (points [[x,y],...]) | label (name, x, y) | "
         "annotate | erc | nets | bom | "
-        "simulate (analysis op|tran|ac; tstop s, steps, fstart, fstop, points, source; returns operating-point "
+        "program (ref of an arduino_uno / arduino_nano, code: Arduino sketch or Python setup()/loop(), pwm average|real) | examples (example sketches) | simulate (analysis op|tran|ac; tstop s, steps, fstart, fstop, points, source; returns operating-point "
         "voltages per net, currents and power per part, and for tran/ac a summary per net: min/max/final or the "
         "-3 dB point) | spice (netlist text) | "
         "board (w, h mm, track, clearance, thickness) | auto_place | place (ref, x, y mm, rot, side top|bottom) | "
@@ -32,13 +32,13 @@ TOOL = {
     "input_schema": {"type": "object", "properties": {
         "action": {"type": "string", "enum": ["library", "list", "new", "delete", "get", "add_part", "set_part",
                                               "remove_part", "connect", "wire", "label", "annotate", "erc", "nets",
-                                              "bom", "simulate", "spice", "board", "auto_place", "place", "autoroute", "optimize_size",
+                                              "bom", "program", "examples", "simulate", "spice", "board", "auto_place", "place", "autoroute", "optimize_size",
                                               "clear_routing", "drc", "gerbers", "export_schematic", "to_3d"]},
         "circuit": S, "search": S, "kind": S, "x": N, "y": N, "rot": N, "mirror": {"type": "boolean"}, "value": S,
         "ref": S, "new_ref": S, "params": {"type": "object"}, "pairs": {"type": "array", "items": {"type": "array"}},
         "points": {"type": "array", "items": {"type": "array"}}, "name": S, "analysis": S, "tstop": N, "steps": N,
         "fstart": N, "fstop": N, "points_ac": N, "source": S, "w": N, "h": N, "track": N, "clearance": N,
-        "thickness": N, "side": S, "path": S, "what": S, "margin": N, "gap": N, "max_aspect": N, "effort": N},
+        "thickness": N, "side": S, "path": S, "what": S, "margin": N, "gap": N, "max_aspect": N, "effort": N, "code": S, "pwm": S},
         "required": ["action"]},
 }
 
@@ -120,6 +120,21 @@ def run(doc, args: dict) -> str:
     elif a == "spice":
         out["netlist"] = c.spice()
         return J(out)
+    elif a == "program":
+        from ..circuit.mcu import Mcu, McuError
+        p = c.part(args["ref"])
+        if p.defn.model != "MCU":
+            return J({"ok": False, "error": f"{p.ref} is not a microcontroller"})
+        try:
+            Mcu(p.ref, args.get("code", ""), [])
+        except McuError as e:
+            return J({"ok": False, "error": str(e)})
+        p.params["code"] = args.get("code", "")
+        if args.get("pwm"):
+            p.params["pwm"] = args["pwm"]
+    elif a == "examples":
+        from ..circuit.mcu import EXAMPLES
+        return J(EXAMPLES)
     elif a == "simulate":
         from ..circuit.sim import simulate
         kind = args.get("analysis", "op")
@@ -146,6 +161,9 @@ def run(doc, args: dict) -> str:
                 summ[n] = {"gain_start_db": round(20 * math.log10(max(ref, 1e-15)), 2),
                            "gain_end_db": round(20 * math.log10(max(mags[-1], 1e-15)), 2), "f_minus3db": f3}
             out.update(source=r["source"], summary=summ)
+        if r.get("mcu"):
+            out["mcu"] = {ref: {"serial": m["serial"][:60], "error": m["error"], "pin_modes": m["pin_modes"]}
+                          for ref, m in r["mcu"].items()}
         c.sim = {"analysis": kind, **opts}
     elif a == "board":
         for k in ("w", "h", "track", "clearance", "thickness"):

@@ -239,3 +239,68 @@ def test_optimize_size():
     w, h = r["after"]
     assert r["area_saved_pct"] > 40 and max(w, h) / min(w, h) <= 2.05
     assert PCB.drc(c) == [] and not PCB.ratsnest(c)
+
+
+def uno_led(code, pin="D13"):
+    c = Circuit("MCU")
+    u = c.add_part("arduino_uno", 0, 0)
+    u.params["code"] = code
+    c.add_part("resistor", 12, -4, value="220")
+    c.add_part("led_red", 18, -4)
+    c.add_part("gnd", 24, -10)
+    link(c, (f"A1.{pin}", "R1.1"), ("R1.2", "D1.1"), ("D1.2", "#GND1.1"))
+    return c
+
+
+def test_mcu_blink_and_serial():
+    from daedalus.circuit.mcu import EXAMPLES
+    c = uno_led(EXAMPLES["Blink"])
+    assert c.erc() == []
+    r = simulate(c, "tran", tstop=2.0, steps=400)
+    v = r["v"][c.pin_net()[("A1", "D13")]]
+    assert v[50] > 4.5 and v[150] < 0.1 and v[250] > 4.5 and v[350] < 0.1
+    assert max(r["i"]["D1"]) == pytest.approx(0.013, rel=0.1)
+    p = Circuit()
+    u = p.add_part("arduino_uno", 0, 0)
+    u.params["code"] = EXAMPLES["Analog read → Serial"]
+    p.add_part("potentiometer", 14, 4, value="10k", pos=0.3)
+    link(p, ("A1.5V", "RV1.3"), ("RV1.1", "A1.GND1"), ("RV1.W", "A1.A0"))
+    r = simulate(p, "tran", tstop=0.25, steps=50)
+    assert [line for _t, line in r["mcu"]["A1"]["serial"]][:2] == ["A0 = 1.50", "A0 = 1.50"]
+
+
+def test_mcu_inputs_pwm_errors():
+    from daedalus.circuit.mcu import EXAMPLES, translate
+    c = uno_led(EXAMPLES["Button → LED"])
+    c.add_part("switch", 12, 8, closed=True)
+    link(c, ("A1.D2", "SW1.1"), ("SW1.2", "#GND1.1"))
+    assert simulate(c, "tran", tstop=0.03, steps=30)["i"]["D1"][-1] > 0.01
+    c.part("SW1").params["closed"] = False
+    assert simulate(c, "tran", tstop=0.03, steps=30)["i"]["D1"][-1] < 1e-6
+    f = uno_led(EXAMPLES["Fade (PWM)"], "D9")
+    v = simulate(f, "tran", tstop=0.6, steps=120)["v"][f.pin_net()[("A1", "D9")]]
+    assert 0.5 < max(v[:60]) and max(v) > 3.0
+    bad = uno_led("void setup(){pinMode(13,OUTPUT);} void loop(){ while(1){} }")
+    assert "endless loop" in simulate(bad, "tran", tstop=0.05, steps=5)["warnings"][-1]
+    py = translate("int a[3] = {1,2,3};\nvoid setup(){ for (int i=0;i<3;i++) { a[i]++; } }\nvoid loop(){ delay(1); }")
+    env = {}
+    exec(py, env)
+    env["setup"]()
+    assert env["a"] == [2, 3, 4]
+
+
+def test_mcu_tool_and_dialog(qapp):
+    from daedalus.ai.tools31 import run31
+    from daedalus.circuit.mcu import EXAMPLES
+    d = Document()
+    put_circuit(d, uno_led(""))
+    R = lambda **a: json.loads(run31(d, "circuit", a))   # noqa: E731
+    assert not R(action="program", ref="A1", code="void setup( {")["ok"]
+    assert R(action="program", ref="A1", code=EXAMPLES["Blink"])["ok"]
+    out = R(action="simulate", analysis="tran", tstop=1.2, steps=120)
+    assert out["mcu"]["A1"]["pin_modes"]["D13"] == "OUTPUT"
+    from daedalus.ui.circuit_ui import ProgramDialog
+    dlg = ProgramDialog("void setup() {}\nvoid loop() { delay(5); }")
+    assert dlg.check()
+    dlg.ed.setPlainText("void loop( {")
+    assert not dlg.check()

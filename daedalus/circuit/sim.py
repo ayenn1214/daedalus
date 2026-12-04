@@ -80,6 +80,8 @@ class _Net:
         self.R, self.C, self.L, self.V, self.I, self.dev = [], [], [], [], [], []
         self.meas = {}                                   # ref -> how to read its current
         self.scale = 1.0                                 # source scaling (operating-point source stepping)
+        self.mcus: list = []                             # (Mcu, {pin name: node})
+        self.t = 0.0
 
         def pn(p, pin):
             return self.node[pin_net[(p.ref, pin)]]
@@ -167,6 +169,19 @@ class _Net:
                                                          "rout": float(pr.get("rout", 50)),
                                                          "gbw": float(pr.get("gbw", 1e6))}))
                 self.meas[p.ref] = ("dev", len(self.dev) - 1, 2)
+            elif m == "MCU":
+                from .mcu import Mcu, McuError
+                pins = {}
+                for num, name, *_ in p.defn.pins:
+                    key = name.split("/")[0]                     # 'D0/RX' → D0, 'A4/SDA' → A4
+                    if key in ("GND", "RESET", "RST", "AREF", "IOREF"):
+                        continue
+                    pins[key] = pn(p, num)
+                try:
+                    mc = Mcu(p.ref, pr.get("code", ""), list(pins), pwm=pr.get("pwm", "average"))
+                except McuError as e:
+                    raise SimError(str(e)) from e
+                self.mcus.append((mc, pins))
             elif m == "REG":
                 nodes = [pn(p, "1"), pn(p, "2"), pn(p, "3")]
                 import re as _re
@@ -306,6 +321,25 @@ class _Net:
                 z[row] -= ind / dt * prev[row]
             else:
                 A[row, row] -= 1e-9                            # DC: a near-short
+        for mc, pins in self.mcus:                            # microcontroller pins: Thevenin drives
+            for name, node in pins.items():
+                if node < 0:
+                    continue
+                if name in ("5V", "3V3"):
+                    v, r = (5.0 if name == "5V" else 3.3), 0.05
+                elif name == "VIN":
+                    continue
+                else:
+                    kind, v = mc.drive(name, t if mode == "tran" else 0.0)
+                    if kind == "out":
+                        r = 25.0
+                    elif kind == "pullup":
+                        r = 35e3
+                    else:
+                        continue
+                A[node, node] += 1.0 / r
+                if mode != "ac":
+                    z[node] += v / r * self.scale
         for i in range(n):
             A[i, i] += GMIN
 
@@ -424,6 +458,11 @@ class _Net:
                     out[ref] = self.dev_currents(dk, prm, v)[meas[2]] * (-1 if dk in ("OPAMP", "REG") else 1)
         return out
 
+    def sense(self, x):
+        for mc, pins in self.mcus:
+            for name, node in pins.items():
+                mc.volts[name] = float(x[node]) if node >= 0 else 0.0
+
     def voltages(self, x):
         return {nm: x[i] for nm, i in self.node.items() if not nm.startswith("_") and i >= 0} | {"GND": 0.0}
 
@@ -444,7 +483,29 @@ def simulate(c: Circuit, analysis: str = "op", tstop: float = 0.0, steps: int = 
     magnitude / phase), source}. Voltages are keyed by net name, currents by part reference."""
     net = _Net(c)
     res = {"analysis": analysis, "warnings": list(net.warnings), "nets": net.names}
+    try:
+        return _simulate(net, c, res, analysis, tstop, steps, fstart, fstop, points, source)
+    finally:
+        for mc, _p in net.mcus:
+            mc.stop()
+
+
+def _mcu_report(net) -> dict:
+    return {mc.ref: {"serial": [[round(t, 6), line] for t, line in mc.serial[:2000]], "error": mc.error,
+                     "pin_modes": dict(mc.mode), "changes": len(mc.events)} for mc, _p in net.mcus}
+
+
+def _simulate(net, c, res, analysis, tstop, steps, fstart, fstop, points, source):
+    if net.mcus:                                              # the circuit as it stands before the program runs
+        net.sense(net.op())
+    for mc, _p in net.mcus:
+        mc.start()                                            # runs setup() up to its first delay / loop pass
     x = net.op()
+    if net.mcus:
+        net.sense(x)
+        for _ in range(3):                                    # let inputs read at t = 0 settle the outputs
+            x = net.op()
+            net.sense(x)
     v0, i0 = net.voltages(x), net.currents(x)
     power = {}
     for p in c.parts:
@@ -456,6 +517,8 @@ def simulate(c: Circuit, analysis: str = "op", tstop: float = 0.0, steps: int = 
     res["op"] = {"v": {k: float(v) for k, v in v0.items()}, "i": {k: float(np.real(v)) for k, v in i0.items()},
                  "p": power}
     if analysis == "op":
+        if net.mcus:
+            res["mcu"] = _mcu_report(net)
         return res
     if analysis == "tran":
         if tstop <= 0:
@@ -465,7 +528,11 @@ def simulate(c: Circuit, analysis: str = "op", tstop: float = 0.0, steps: int = 
         ts, vs, is_ = [0.0], {k: [v] for k, v in v0.items()}, {k: [float(np.real(v))] for k, v in i0.items()}
         for s in range(1, steps + 1):
             t = s * dt
+            for mc, _p in net.mcus:                            # the programs run up to t, seeing the last voltages
+                mc.advance(t)
             xn = net.solve_nonlinear("tran", t=t, dt=dt, prev=prev, x0=prev)
+            if net.mcus:
+                net.sense(xn)
             vv, ii = net.voltages(xn), net.currents(xn, "tran", dt, prev)
             ts.append(t)
             for k, val in vv.items():
@@ -474,6 +541,9 @@ def simulate(c: Circuit, analysis: str = "op", tstop: float = 0.0, steps: int = 
                 is_.setdefault(k, []).append(float(np.real(val)))
             prev = xn
         res.update(t=ts, v=vs, i=is_, tstop=tstop)
+        if net.mcus:
+            res["mcu"] = _mcu_report(net)
+            res["warnings"] += [f"{r}: {m['error']}" for r, m in res["mcu"].items() if m["error"]]
         return res
     if analysis == "ac":
         srcs = [r for r, _a, _b, sp in net.V]
@@ -504,6 +574,8 @@ def simulate(c: Circuit, analysis: str = "op", tstop: float = 0.0, steps: int = 
 
 def _default_tstop(net) -> float:
     ts = []
+    if net.mcus:
+        ts.append(2.0)                                        # a program: two seconds of run time
     for _r, _a, _b, sp in net.V:
         if sp.get("type") == "sin":
             ts.append(5.0 / max(float(sp.get("freq", 1000)), 1e-3))

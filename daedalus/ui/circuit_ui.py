@@ -255,7 +255,8 @@ class SchematicCanvas(QWidget):
                 pt = self.w2s(x, y)
                 p.drawText(QPointF(pt.x() - (0 if left else w / 2), pt.y() + p.fontMetrics().ascent() / 2 - 1), txt)
         for num, _nm, x, y, _k in part.pin_points():
-            if connected is not None and part.defn.model not in ("GND", "NET") and (part.ref, num) not in connected:
+            if connected is not None and part.defn.model not in ("GND", "NET") and part.defn.category != "Modules" \
+                    and (part.ref, num) not in connected:
                 p.setPen(QPen(QColor("#c03030"), 1))
                 p.setBrush(Qt.NoBrush)
                 p.drawEllipse(self.w2s(x, y), self.scale * 0.12, self.scale * 0.12)
@@ -804,6 +805,16 @@ class SimPanel(QWidget):
         self.warn.setWordWrap(True)
         self.warn.setStyleSheet("color:#c07020")
         lv.addWidget(self.warn)
+        from PySide6.QtWidgets import QPlainTextEdit
+        self.serial_lab = QLabel("Serial monitor")
+        self.serial = QPlainTextEdit()
+        self.serial.setReadOnly(True)
+        self.serial.setStyleSheet("font-family: Consolas, monospace;")
+        self.serial.setMaximumHeight(160)
+        lv.addWidget(self.serial_lab)
+        lv.addWidget(self.serial)
+        self.serial_lab.hide()
+        self.serial.hide()
         split.addWidget(left)
         from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
         from matplotlib.figure import Figure
@@ -835,8 +846,20 @@ class SimPanel(QWidget):
         self.result = r
         c.sim = {"analysis": kind, **opts}
         self.warn.setText("\n".join(r["warnings"]))
+        mcu = r.get("mcu") or {}
+        self.serial_lab.setVisible(bool(mcu))
+        self.serial.setVisible(bool(mcu))
+        if mcu:
+            lines = []
+            for ref, m in mcu.items():
+                lines += [f"[{ref} {t * 1000:9.1f} ms] {txt}" for t, txt in m["serial"]]
+                if m["error"]:
+                    lines.append(f"[{ref}] ⛔ {m['error']}")
+            self.serial.setPlainText("\n".join(lines) or "(no serial output)")
         op = r["op"]
-        rows = [(n, f"{v:.4g} V", "") for n, v in sorted(op["v"].items()) if n != "GND"]
+        nets = c.nets()
+        rows = [(n, f"{v:.4g} V", "") for n, v in sorted(op["v"].items())
+                if n != "GND" and len(nets.get(n, [])) > 1]
         for ref, i in sorted(op["i"].items()):
             if ":" in ref:
                 continue
@@ -850,7 +873,8 @@ class SimPanel(QWidget):
         self.traces.blockSignals(True)
         self.traces.clear()
         if kind in ("tran", "ac"):
-            keys = [f"V({n})" for n in sorted(r["v"]) if n != "GND"]
+            nets = c.nets()
+            keys = [f"V({n})" for n in sorted(r["v"]) if n != "GND" and len(nets.get(n, [])) > 1]
             if kind == "tran":
                 keys += [f"I({k})" for k in sorted(r["i"]) if ":" not in k]
             for i, k in enumerate(keys):
@@ -878,13 +902,13 @@ class SimPanel(QWidget):
         if r["analysis"] == "tran":
             ax = self.fig.add_subplot(111)
             ax2 = None
-            for k in sel:
+            for ci, k in enumerate(sel):
                 kind, name = k[0], k[2:-1]
                 if kind == "V":
-                    ax.plot(r["t"], r["v"][name], label=k)
+                    ax.plot(r["t"], r["v"][name], label=k, color=f"C{ci % 10}")
                 else:
                     ax2 = ax2 or ax.twinx()
-                    ax2.plot(r["t"], r["i"][name], "--", label=k)
+                    ax2.plot(r["t"], r["i"][name], "--", label=k, color=f"C{ci % 10}")
             ax.set_xlabel("time (s)")
             ax.set_ylabel("V")
             if ax2:
@@ -1245,8 +1269,16 @@ class CircuitPage(QWidget):
         mir.setChecked(p.mirror)
         mir.toggled.connect(lambda on: self._set_prop(p, "mirror", on))
         self.props.addRow("Mirror", mir)
+        if d.model == "MCU":
+            prog = QPushButton("Program…")
+            prog.setToolTip("Write the program this board runs in the simulation (Arduino sketch or Python)")
+            prog.clicked.connect(lambda: self.edit_program(p))
+            lines = len((p.prm().get("code") or "").strip().splitlines())
+            self.props.addRow("Program", prog)
+            self.props.addRow(QLabel(f"<span style='color:gray'>{lines} lines</span>" if lines else
+                                     "<span style='color:gray'>none yet (runs an idle loop)</span>"))
         for k, dv in d.params.items():
-            if k in ("color", "net"):
+            if k in ("color", "net", "code", "pwm"):
                 continue
             cur = p.prm().get(k, dv)
             if isinstance(dv, bool):
@@ -1278,6 +1310,14 @@ class CircuitPage(QWidget):
             self.sch.sel = ("part", val)
         self._changed(f"{p.ref}: {key}")
         self.sch.update()
+
+    def edit_program(self, part):
+        dlg = ProgramDialog(part.prm().get("code", ""), part.prm().get("pwm", "average"), self)
+        if dlg.exec():
+            part.params["code"] = dlg.code()
+            part.params["pwm"] = dlg.pwm.currentData()
+            self._changed(f"{part.ref}: program")
+            self._show_props(("part", part.ref))
 
     def _set_param(self, p, key, val):
         p.params[key] = val
@@ -1474,6 +1514,86 @@ class CircuitPage(QWidget):
             return QMessageBox.warning(self, "Board", str(e))
         self._status(f"{f.name} in object {f.obj}")
         self.board_requested.emit(f.obj)
+
+
+from PySide6.QtWidgets import QDialog as _QDialog  # noqa: E402
+
+
+class ProgramDialog(_QDialog):
+    """Edit the program a microcontroller runs in the simulation."""
+
+    def __init__(self, code: str, pwm: str = "average", parent=None):
+        super().__init__(parent)
+        from PySide6.QtWidgets import QDialogButtonBox, QPlainTextEdit
+        from ..circuit.mcu import EXAMPLES
+        self.setWindowTitle("Microcontroller program")
+        self.resize(820, 640)
+        v = QVBoxLayout(self)
+        top = QHBoxLayout()
+        top.addWidget(QLabel("Example"))
+        self.ex = QComboBox()
+        self.ex.addItem("—")
+        self.ex.addItems(list(EXAMPLES))
+        self.ex.activated.connect(self._example)
+        top.addWidget(self.ex)
+        top.addWidget(QLabel("PWM"))
+        self.pwm = QComboBox()
+        self.pwm.addItem("Average voltage (fast)", "average")
+        self.pwm.addItem("Real 490 Hz pulses (needs small steps)", "real")
+        self.pwm.setCurrentIndex(max(0, self.pwm.findData(pwm)))
+        top.addWidget(self.pwm)
+        chk = QPushButton("Check")
+        chk.clicked.connect(self.check)
+        top.addWidget(chk)
+        imp = QPushButton("Open .ino…")
+        imp.clicked.connect(self._open)
+        top.addWidget(imp)
+        top.addStretch(1)
+        v.addLayout(top)
+        self.ed = QPlainTextEdit(code or EXAMPLES["Blink"])
+        f = QFont("Consolas")
+        f.setStyleHint(QFont.Monospace)
+        f.setPointSize(10)
+        self.ed.setFont(f)
+        self.ed.setTabStopDistance(28)
+        v.addWidget(self.ed, 1)
+        self.msg = QLabel("Arduino sketch (setup / loop, pinMode, digitalWrite/Read, analogWrite/Read, delay, millis, "
+                          "Serial.print…) or Python with def setup() / def loop().")
+        self.msg.setWordWrap(True)
+        self.msg.setStyleSheet("color:gray")
+        v.addWidget(self.msg)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        v.addWidget(bb)
+
+    def code(self):
+        return self.ed.toPlainText()
+
+    def _example(self, i):
+        from ..circuit.mcu import EXAMPLES
+        if i > 0:
+            self.ed.setPlainText(EXAMPLES[self.ex.currentText()])
+
+    def _open(self):
+        p, _ = QFileDialog.getOpenFileName(self, "Open sketch", "", "Arduino sketch (*.ino *.cpp *.c *.py)")
+        if p:
+            with open(p, encoding="utf-8", errors="replace") as f:
+                self.ed.setPlainText(f.read())
+
+    def check(self):
+        from ..circuit.mcu import Mcu, McuError
+        try:
+            m = Mcu("check", self.code(), [])
+            compile(m.py, "<sketch>", "exec")
+            n = len([ln for ln in m.py.splitlines() if ln.strip() and ln.strip() != "pass"])
+            self.msg.setStyleSheet("color:#2e8b57")
+            self.msg.setText(f"✓ Reads fine ({n} statements).")
+            return True
+        except (McuError, SyntaxError) as e:
+            self.msg.setStyleSheet("color:#c0392b")
+            self.msg.setText(f"⛔ {e}")
+            return False
 
 
 def _num(text, default):

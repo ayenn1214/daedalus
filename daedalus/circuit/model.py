@@ -293,9 +293,12 @@ class Circuit:
                 union(k, named[n])
             else:
                 named[n] = k
+        names_of = {(p.ref, num): name for p in self.parts for num, name, *_ in p.defn.pins}
         for p, num, k in pins:                          # power ports and ground join by name
             m = p.defn.model
             n = "GND" if m == "GND" else (p.prm().get("net") if m == "NET" else None)
+            if m == "MCU" and names_of.get((p.ref, num)) == "GND":
+                n = "GND"                                # a board's GND pins are the 0 V reference
             if n:
                 if n in named:
                     union(k, named[n])
@@ -308,11 +311,18 @@ class Circuit:
         pin_net: dict = {}
         auto = 0
         root_name: dict = {}
+        mcu_name = {}                                   # unnamed nets on a microcontroller pin take its name
+        for p, num, k in pins:
+            if p.defn.model == "MCU":
+                nm = names_of.get((p.ref, num), num).split("/")[0]
+                mcu_name.setdefault(find(k), f"{p.ref}.{nm}")
         for p, num, k in sorted(pins, key=lambda t: (t[0].ref, t[1])):
             r = find(k)
             if r not in root_name:
                 if r in names:
                     root_name[r] = names[r]
+                elif r in mcu_name:
+                    root_name[r] = mcu_name[r]
                 else:
                     auto += 1
                     root_name[r] = f"N{auto:03d}"
@@ -339,6 +349,8 @@ class Circuit:
         power_names = {"GND"} | {p.prm().get("net") for p in self.parts if p.defn.model == "NET"}
         for p in self.parts:
             if p.defn.model in ("GND", "NET"):
+                continue
+            if p.defn.category == "Modules":             # unused pins on a module board are normal
                 continue
             for num, name, *_ in p.pin_points():
                 n = pin_net.get((p.ref, num))

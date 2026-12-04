@@ -225,7 +225,8 @@ _add(_ic("arduino_uno", "Arduino Uno", "A", "Modules",
           ("A5", "A5/SCL", "bidir"), ("5V", "5V", "power_out"), ("3V3", "3V3", "power_out"), ("VIN", "VIN", "power_in"),
           ("GND1", "GND", "power_in"), ("GND2", "GND", "power_in"), ("RST", "RESET", "input"), ("AREF", "AREF", "input"),
           ("IOREF", "IOREF", "power_out")],
-         "Uno R3", "arduino_uno", "NONE", w=6, desc="Arduino Uno R3 (shield footprint; not simulated)"))
+         "Uno R3", "arduino_uno", "MCU", w=6, params={"code": "", "pwm": "average"},
+         desc="Arduino Uno R3 — runs its program in the simulation (Program… in Properties)"))
 _add(_ic("arduino_nano", "Arduino Nano", "A", "Modules",
          [(f"D{i}", f"D{i}", "bidir") for i in range(2, 14)] + [("D0", "D0/RX", "bidir"), ("D1", "D1/TX", "bidir"),
                                                                 ("RST1", "RST", "input")],
@@ -233,7 +234,8 @@ _add(_ic("arduino_nano", "Arduino Nano", "A", "Modules",
                                                            ("VIN", "VIN", "power_in"), ("GND1", "GND", "power_in"),
                                                            ("GND2", "GND", "power_in"), ("AREF", "AREF", "input"),
                                                            ("RST2", "RST", "input")],
-         "Nano", "arduino_nano", "NONE", w=5, desc="Arduino Nano (2 × 15 pins, 15.24 mm rows)"))
+         "Nano", "arduino_nano", "MCU", w=5, params={"code": "", "pwm": "average"},
+         desc="Arduino Nano — runs its program in the simulation (Program… in Properties)"))
 for _n in (2, 3, 4, 6, 8):
     _add(_header(_n))
 _add(PartDef("terminal_2", "Screw terminal 2-pin", "J", "Connectors",
