@@ -1,0 +1,230 @@
+import json
+import math
+import zipfile
+
+import pytest
+
+from daedalus.circuit import pcb as PCB
+from daedalus.circuit.model import Circuit, get_circuit, parse_value, put_circuit
+from daedalus.circuit.sim import SimError, simulate
+from daedalus.core.document import Document
+
+
+def link(c, *pairs):
+    for a, b in pairs:
+        c.connect(a, b)
+
+
+def led_driver():
+    c = Circuit("Driver")
+    c.add_part("vdc", 0, 0, value="5V")
+    c.add_part("resistor", 4, 4, value="10k")
+    c.add_part("npn", 10, 0)
+    c.add_part("led_green", 14, 6)
+    c.add_part("resistor", 10, 8, value="220")
+    c.add_part("gnd", 0, -6)
+    link(c, ("V1.1", "R1.1"), ("R1.2", "Q1.B"), ("Q1.E", "#GND1.1"), ("V1.2", "#GND1.1"), ("V1.1", "R2.1"),
+         ("R2.2", "D1.1"), ("D1.2", "Q1.C"))
+    return c
+
+
+def test_values():
+    assert [parse_value(v) for v in ("4k7", "100n", "2.2uF", "1meg", "5V", "8Ω", "220")] == \
+        pytest.approx([4700, 1e-7, 2.2e-6, 1e6, 5, 8, 220])
+
+
+def test_nets_t_junction_labels_and_crossings():
+    c = Circuit()
+    c.add_part("resistor", 0, 0)                 # pins (-2,0) (2,0)
+    c.add_part("resistor", 0, 6)                 # pins (-2,6) (2,6)
+    c.add_part("resistor", 10, 0)
+    c.add_wire([[2, 0], [6, 0]])
+    c.add_wire([[4, -3], [4, 3]])                # crosses the first wire: no connection
+    c.add_wire([[2, 6], [2, 0]])                 # ends on R1.2 → joins it
+    c.add_label("SIG", 8, 0)
+    c.add_label("SIG", 6, 0)
+    nets = c.nets()
+    n = c.pin_net()
+    assert n[("R1", "2")] == n[("R2", "2")] == n[("R3", "1")] == "SIG"
+    assert sum(1 for k in nets if k.startswith("N")) >= 3
+    c.add_wire([[4, 0], [4, 5]])                 # a wire end on the first wire's span: T-junction
+    assert c.pin_net()[("R1", "2")] == "SIG"
+
+
+def test_connect_avoids_other_pins_and_erc():
+    c = led_driver()
+    assert c.erc() == []
+    c.add_part("resistor", 30, 30)
+    msgs = [e["message"] for e in c.erc()]
+    assert any("R3 pin 1 is not connected" in m for m in msgs)
+    assert len(c.bom()) == 6 and sum(r["qty"] for r in c.bom()) == 6
+
+
+def test_operating_points():
+    c = led_driver()
+    r = simulate(c)
+    assert r["op"]["i"]["Q1"] == pytest.approx(0.0129, rel=0.05)          # LED current through the collector
+    assert r["op"]["v"][c.pin_net()[("Q1", "3")]] < 0.2                     # saturated
+    # divider
+    d = Circuit()
+    d.add_part("vdc", 0, 0, value="10V")
+    d.add_part("resistor", 4, 2, value="1k")
+    d.add_part("resistor", 8, 2, value="3k")
+    d.add_part("gnd", 0, -4)
+    link(d, ("V1.1", "R1.1"), ("R1.2", "R2.1"), ("V1.2", "#GND1.1"), ("R2.2", "#GND1.1"))
+    assert simulate(d)["op"]["v"][d.pin_net()[("R1", "2")]] == pytest.approx(7.5)
+
+
+def test_opamp_regulator_mosfet():
+    c = Circuit()
+    c.add_part("vdc", 0, 0, value="1V")
+    c.add_part("opamp", 8, 0)
+    c.add_part("vdc", -10, 10, value="12V", ref="VP")
+    c.add_part("vdc", -14, 10, value="12V", ref="VN")
+    c.add_part("resistor", 14, -6, value="10k")
+    c.add_part("resistor", 8, -10, rot=90, value="10k")
+    c.add_part("gnd", 0, -14)
+    link(c, ("V1.1", "U1.IN+"), ("V1.2", "#GND1.1"), ("VP.1", "U1.V+"), ("VP.2", "#GND1.1"), ("VN.1", "#GND1.1"),
+         ("VN.2", "U1.V-"), ("U1.OUT", "R1.2"), ("R1.1", "U1.IN-"), ("R2.2", "U1.IN-"), ("R2.1", "#GND1.1"))
+    assert simulate(c)["op"]["v"][c.pin_net()[("U1", "1")]] == pytest.approx(2.0, abs=1e-3)
+    r = Circuit()
+    r.add_part("battery", 0, 0, value="9V")
+    r.add_part("reg_7805", 8, 4)
+    r.add_part("resistor", 16, 0, rot=90, value="100")
+    r.add_part("gnd", 0, -6)
+    link(r, ("BT1.1", "U1.IN"), ("U1.GND", "#GND1.1"), ("BT1.2", "#GND1.1"), ("U1.OUT", "R1.2"), ("R1.1", "#GND1.1"))
+    assert simulate(r)["op"]["v"][r.pin_net()[("U1", "3")]] == pytest.approx(5.0, abs=0.01)
+    m = Circuit()
+    m.add_part("vdc", 0, 0, value="12V")
+    m.add_part("motor_dc", 8, 6)
+    m.add_part("nmos", 10, 0)
+    m.add_part("vdc", -6, 0, value="5V", ref="VG")
+    m.add_part("gnd", 0, -6)
+    link(m, ("V1.1", "M1.1"), ("M1.2", "Q1.D"), ("Q1.S", "#GND1.1"), ("V1.2", "#GND1.1"), ("VG.1", "Q1.G"),
+         ("VG.2", "#GND1.1"))
+    assert simulate(m)["op"]["i"]["M1"] == pytest.approx(6.0, rel=0.02)
+
+
+def rc():
+    c = Circuit()
+    c.add_part("vpulse", 0, 0, value="PULSE(0 5 10m)")
+    c.add_part("resistor", 4, 2, value="1k")
+    c.add_part("capacitor", 8, 0, rot=90, value="1u")
+    c.add_part("gnd", 0, -4)
+    link(c, ("V1.1", "R1.1"), ("R1.2", "C1.2"), ("C1.1", "#GND1.1"), ("V1.2", "#GND1.1"))
+    return c
+
+
+def test_transient_and_ac():
+    c = rc()
+    r = simulate(c, "tran", tstop=5e-3, steps=500)
+    n = c.pin_net()[("C1", "2")]
+    assert r["v"][n][100] == pytest.approx(5 * (1 - math.exp(-1)), abs=0.03)
+    c.parts[0].kind = "vsin"
+    c.parts[0].value = "SIN(0 1 1k)"
+    a = simulate(c, "ac", fstart=100, fstop=1e5, points=61)
+    f3 = next(f for f, m in zip(a["f"], a["v"][n]) if m < 0.7071)
+    assert f3 == pytest.approx(1 / (2 * math.pi * 1e3 * 1e-7) * 10, rel=0.15) or f3 == pytest.approx(159, rel=0.15)
+
+
+def test_no_ground():
+    c = Circuit()
+    c.add_part("vdc", 0, 0)
+    c.add_part("resistor", 4, 2)
+    link(c, ("V1.1", "R1.1"), ("V1.2", "R1.2"))
+    with pytest.raises(SimError, match="ground"):
+        simulate(c)
+    assert "ground" in c.erc()[-1]["message"]
+
+
+def test_pcb_flow_and_gerbers(tmp_path):
+    c = led_driver()
+    PCB.auto_place(c)
+    assert all(p.pcb for p in PCB.placed(c)) and c.board.w < 80
+    assert len(PCB.ratsnest(c)) >= 5
+    r = PCB.autoroute(c)
+    assert not r["failed"] and not PCB.ratsnest(c)
+    assert PCB.drc(c) == []
+    z = tmp_path / "g.zip"
+    PCB.export_gerbers(c, str(z))
+    names = zipfile.ZipFile(z).namelist()
+    assert {"Driver-F_Cu.gbr", "Driver-B_Cu.gbr", "Driver-Edge_Cuts.gbr", "Driver.drl"} <= set(names)
+    drl = zipfile.ZipFile(z).read("Driver.drl").decode()
+    assert drl.startswith("M48") and drl.rstrip().endswith("M30") and drl.count("X") == 11
+    c.traces[0]["pts"] = [[0.1, 0.1], [c.board.w - 0.1, c.board.h - 0.1]]   # a track straight across everything
+    assert any("Clearance" in e["message"] for e in PCB.drc(c))
+
+
+def test_board_feature_roundtrip():
+    from daedalus.circuit.feature import board_to_model
+    d = Document()
+    c = led_driver()
+    PCB.auto_place(c)
+    PCB.autoroute(c)
+    put_circuit(d, c)
+    f = board_to_model(d, "Driver")
+    assert f.obj == "PCB Driver" and not d.result.errors
+    body = d.result.bodies["PCB Driver"]
+    bb = body.bounding_box()
+    assert bb.size.X == pytest.approx(c.board.w, abs=0.1) and bb.size.Z > 5
+    d2 = Document()
+    d2._load_dict(d.to_dict())
+    assert get_circuit(d2, "Driver").parts[0].pcb and not d2.result.errors
+
+
+def test_ai_tool():
+    from daedalus.ai.tools31 import NAMES, run31
+    assert "circuit" in NAMES
+    d = Document()
+    R = lambda **a: json.loads(run31(d, "circuit", a))   # noqa: E731
+    assert R(action="new", circuit="T")["ok"]
+    R(action="add_part", kind="vdc", x=0, y=0, value="9V")
+    R(action="add_part", kind="resistor", x=4, y=2, value="1k")
+    R(action="add_part", kind="led_red", x=8, y=2)
+    R(action="add_part", kind="gnd", x=0, y=-4)
+    out = R(action="connect", pairs=[["V1.1", "R1.1"], ["R1.2", "D1.1"], ["D1.2", "#GND1.1"], ["V1.2", "#GND1.1"]])
+    assert out["erc"] == []
+    s = R(action="simulate")
+    assert 6e-3 < s["op"]["i"]["D1"] < 8e-3
+    assert R(action="autoroute")["unrouted"] == 0
+    assert R(action="drc")["drc"] == []
+    assert R(action="to_3d")["object"] == "PCB T"
+    assert any(p["kind"] == "opamp" for p in R(action="library", search="op-amp") if isinstance(p, dict))
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    from PySide6.QtWidgets import QApplication
+    return QApplication.instance() or QApplication([])
+
+
+def test_ui(qapp, tmp_path):
+    from daedalus.ui.circuit_ui import CircuitPage, export_schematic
+    d = Document()
+    put_circuit(d, led_driver())
+    pg = CircuitPage(lambda: d)
+    pg.resize(1200, 800)
+    pg.refresh()
+    assert pg.c.name == "Driver" and pg.erc_list.item(0).text().startswith("✓")
+    pg.sch.set_tool("place", "resistor")
+    from PySide6.QtCore import QPointF
+    pg.sch.ox, pg.sch.oy, pg.sch.scale = 600, 400, 20
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtCore import QEvent, Qt
+    ev = QMouseEvent(QEvent.MouseButtonPress, QPointF(600 + 20 * 20, 400 - 20 * 20), QPointF(0, 0),
+                     Qt.LeftButton, Qt.LeftButton, Qt.NoModifier)
+    pg.sch.mousePressEvent(ev)
+    assert len(pg.c.parts) == 7 and get_circuit(d, "Driver").parts[-1].kind == "resistor"
+    pg.undo()
+    assert len(pg.c.parts) == 6
+    pg.tabs.setCurrentIndex(1)
+    pg.sim.run()
+    assert pg.sim.table.rowCount() > 5 and pg.sch.overlay
+    pg.tabs.setCurrentIndex(2)
+    pg.autoroute()
+    pg.drc()
+    assert pg.drc_list.item(0).text().startswith("✓")
+    export_schematic(pg.sch, str(tmp_path / "s.svg"))
+    svg = (tmp_path / "s.svg").read_text()
+    assert svg.count("<path") + svg.count("<polyline") + svg.count("<line") > 20
+    pg.grab()

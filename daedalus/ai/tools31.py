@@ -151,6 +151,9 @@ def J(o):
 
 def run31(doc, name, args):
     d = doc
+    if name == "circuit":
+        from .tools_circuit import run as _run_circuit
+        return _run_circuit(doc, args)
     if name == "weldment":
         from ..core import weldments as W
         a = args["action"]
@@ -491,4 +494,7 @@ def _drw(d, g):
     return None
 
 
+from .tools_circuit import TOOL as _CIRCUIT_TOOL  # noqa: E402
+
+TOOLS31.append(_CIRCUIT_TOOL)
 NAMES = _names()

@@ -101,6 +101,13 @@ class MainWindow(QMainWindow):
         self.quote_page.simulate_requested.connect(lambda: self.simulate_gcode())
         self.stack.addWidget(self.quote_page)            # index 6
         self.QUOTE = 6
+        from .circuit_ui import CircuitPage
+        self.circuit_page = CircuitPage(lambda: self.doc)
+        self.circuit_page.closed.connect(lambda: self.stack.setCurrentIndex(0))
+        self.circuit_page.status.connect(lambda t: self.statusBar().showMessage(t, 8000))
+        self.circuit_page.board_requested.connect(self._circuit_board_added)
+        self.stack.addWidget(self.circuit_page)          # index 7
+        self.CIRCUIT = 7
         self._recent_key: str | None = None              # file the current model came from (for its thumbnail)
         self.autosave = Autosave()
         from .adaptive import page_scroller
@@ -610,6 +617,14 @@ class MainWindow(QMainWindow):
             (None, None, None, None),
             ("Export opts", "⚙", "STEP schema, units, mesh quality, neutral copies on save", self.export_options),
         ]), "Drawing")
+        tabs.addTab(tab([
+            ("Schematic", "⏚", "Circuit maker: draw a schematic (parts, wires, labels), ERC, BOM", self.show_circuits),
+            ("Simulate", "∿", "Simulate the circuit: DC operating point, transient, AC sweep",
+             lambda: self.show_circuits(1)),
+            ("PCB", "▦", "Lay out the board: place, route / autoroute, DRC, Gerbers", lambda: self.show_circuits(2)),
+            ("Board 3D", "⧉", "Put the circuit's board into the 3D model", lambda: (self.show_circuits(2),
+                                                                                   self.circuit_page.to_3d())),
+        ]), "Electrical")
         tabs.addTab(tab([
             ("Inventory", "⬡", "DIMS (Daedalus Inventory Management System): parts, stock, projects, reorder, vendors", self.show_inventory),
             ("Send BOM", "⇢", "Add this design's BOM to an inventory project", self.send_bom_to_inventory),
@@ -1614,6 +1629,7 @@ class MainWindow(QMainWindow):
         f.addSeparator()
         dr_acts = [act(f, "Open 2D drawing (DXF/DWG/SVG)…", self.open_2d), act(f, "Drawings…", self.show_drawings,
                                                                                "Ctrl+D")]
+        act(f, "Circuit maker (schematic · simulate · PCB)…", self.show_circuits, "Ctrl+Shift+E")
         f.addSeparator()
         act(f, "Standard parts library…", self.show_std_library, "Ctrl+L")
         act(f, "Save object as standard part…", self.save_std_part, "Ctrl+Shift+L")
@@ -2676,6 +2692,23 @@ class MainWindow(QMainWindow):
         if self._sketching:
             return self._need("Finish or cancel the sketch first.")
         self.stack.setCurrentIndex(3)
+
+    def show_circuits(self, tab: int = 0):
+        if self._sketching:
+            return self._need("Finish or cancel the sketch first.")
+        self.circuit_page.refresh()
+        self.stack.setCurrentIndex(self.CIRCUIT)
+        self.circuit_page.tabs.setCurrentIndex(tab)
+
+    def _circuit_board_added(self, obj):
+        self.stack.setCurrentIndex(0)
+        try:
+            self.objects_panel.refresh()
+            self.history.refresh()
+            self.view.fit()
+        except Exception:  # noqa: BLE001
+            pass
+        self.statusBar().showMessage(f"Board added to the model as '{obj}'", 8000)
 
     def new_drawing(self):
         if not self._module_on("drawing"):

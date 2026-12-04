@@ -1281,3 +1281,7 @@ FEATURE_TYPES.update({c.TYPE: c for c in _HSS_TYPES})
 from .weldments import NEW_TYPES as _WELD_TYPES  # noqa: E402
 
 FEATURE_TYPES.update({c.TYPE: c for c in _WELD_TYPES})
+
+from .pcb_feature import NEW_TYPES as _PCB_TYPES  # noqa: E402
+
+FEATURE_TYPES.update({c.TYPE: c for c in _PCB_TYPES})
