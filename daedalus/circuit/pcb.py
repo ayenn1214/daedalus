@@ -547,3 +547,180 @@ def _text_strokes(text, x, y, h):
         out.append(f"X{_g(stroke[0][0])}Y{_g(stroke[0][1])}D02*")
         out += [f"X{_g(px)}Y{_g(py)}D01*" for px, py in stroke[1:]]
     return out
+
+
+# ------------------------------------------------------------ board size optimiser
+def _rect_dims(p, rot):
+    w, h = P.footprint(p.defn.footprint).outline
+    return (h, w) if rot % 180 == 90 else (w, h)
+
+
+def _pad_offsets(p, rot):
+    fp = P.footprint(p.defn.footprint)
+    r = math.radians(rot)
+    cs, sn = math.cos(r), math.sin(r)
+    return [(num, x * cs - y * sn, x * sn + y * cs) for num, x, y, *_ in fp.pads]
+
+
+def _anneal(c: Circuit, gap: float, iters: int, seed: int, wl_weight: float, rotate: bool, max_aspect: float = 2.0):
+    """Simulated annealing of footprint positions / rotations: minimise bounding area + wire length, no overlaps."""
+    import random
+    rnd = random.Random(seed)
+    ps = [p for p in placed(c) if p.pcb]
+    if not ps:
+        return {}
+    pin_net = c.pin_net()
+    nets: dict[str, list] = {}
+    for i, p in enumerate(ps):
+        for num, *_ in P.footprint(p.defn.footprint).pads:
+            n = pin_net.get((p.ref, num))
+            if n:
+                nets.setdefault(n, []).append((i, num))
+    nets = {n: m for n, m in nets.items() if len({i for i, _ in m}) > 1}
+    st = [[p.pcb["x"], p.pcb["y"], int(p.pcb.get("rot", 0)) % 360] for p in ps]
+    offs = {}
+
+    def pad_off(i, rot):
+        k = (i, rot)
+        if k not in offs:
+            offs[k] = {num: (x, y) for num, x, y in _pad_offsets(ps[i], rot)}
+        return offs[k]
+
+    def rects(state):
+        out = []
+        for i, (x, y, r) in enumerate(state):
+            w, h = _rect_dims(ps[i], r)
+            out.append((x - w / 2 - gap / 2, y - h / 2 - gap / 2, x + w / 2 + gap / 2, y + h / 2 + gap / 2))
+        return out
+
+    def cost(state):
+        R = rects(state)
+        x0 = min(r[0] for r in R)
+        y0 = min(r[1] for r in R)
+        x1 = max(r[2] for r in R)
+        y1 = max(r[3] for r in R)
+        area = (x1 - x0) * (y1 - y0)
+        ratio = max(x1 - x0, y1 - y0) / max(min(x1 - x0, y1 - y0), 1e-6)
+        if max_aspect and ratio > max_aspect:                # keep the board a usable shape
+            area *= (ratio / max_aspect) ** 2
+        ov = 0.0
+        for i in range(len(R)):
+            a = R[i]
+            for j in range(i + 1, len(R)):
+                b = R[j]
+                dx = min(a[2], b[2]) - max(a[0], b[0])
+                dy = min(a[3], b[3]) - max(a[1], b[1])
+                if dx > 0 and dy > 0:
+                    ov += dx * dy
+        wl = 0.0
+        for members in nets.values():
+            xs, ys = [], []
+            for i, num in members:
+                x, y, r = state[i]
+                ox, oy = pad_off(i, r).get(num, (0, 0))
+                xs.append(x + ox)
+                ys.append(y + oy)
+            wl += (max(xs) - min(xs)) + (max(ys) - min(ys))
+        return area + wl_weight * wl + 400.0 * ov, ov, area
+
+    cur, (cc, _ov, _) = [s[:] for s in st], cost(st)
+    best, bc = [s[:] for s in cur], (cc if _ov < 1e-9 else float("inf"))
+    span = max(max(_rect_dims(p, 0)) for p in ps) * 2
+    T0 = max(cc * 0.05, 1.0)
+    for k in range(iters):
+        frac = k / max(iters - 1, 1)
+        T = T0 * (0.002 ** frac)
+        step = max(span * (1 - frac), 0.3)
+        new = [s[:] for s in cur]
+        m = rnd.random()
+        i = rnd.randrange(len(new))
+        if m < 0.65:
+            new[i][0] += rnd.uniform(-step, step)
+            new[i][1] += rnd.uniform(-step, step)
+        elif m < 0.8 and rotate:
+            new[i][2] = (new[i][2] + rnd.choice((90, 180, 270))) % 360
+        elif len(new) > 1:
+            j = rnd.randrange(len(new))
+            new[i][0], new[j][0] = new[j][0], new[i][0]
+            new[i][1], new[j][1] = new[j][1], new[i][1]
+        else:
+            continue
+        nc, nov, _na = cost(new)
+        if nc < cc or rnd.random() < math.exp(-(nc - cc) / max(T, 1e-9)):
+            cur, cc = new, nc
+            if nov < 1e-9 and nc < bc:
+                best, bc = [s[:] for s in new], nc
+    if bc == float("inf"):
+        return {}
+    return {ps[i].ref: tuple(best[i]) for i in range(len(ps))}
+
+
+def optimize_size(c: Circuit, margin: float = 1.5, gap: float = 1.0, effort: int = 3000, attempts: int = 5,
+                  route: bool = True, rotate: bool = True, seed: int = 1, round_to: float = 0.5,
+                  max_aspect: float = 2.0) -> dict:
+    """Find the smallest board that still places, routes and passes DRC. Anneals positions / rotations (area +
+    wire length, no overlaps), shrink-wraps the board with `margin`, and checks it by autorouting. When routing
+    fails the parts are spread a little (more gap) and it tries again. Keeps the original if nothing better works.
+    Returns {before, after (w, h mm), area_saved_pct, routed, drc_errors, attempts}."""
+    import copy as _copy
+    if not placed(c):
+        raise ValueError("No footprints to place")
+    if not any(p.pcb for p in placed(c)):
+        auto_place(c)
+    before = (c.board.w, c.board.h)
+    orig = _copy.deepcopy(c.to_dict())
+    best = None
+    tried = []
+    g = gap
+    for att in range(attempts):
+        trial = Circuit.from_dict(_copy.deepcopy(orig))
+        clear_routing(trial)
+        if not any(p.pcb for p in placed(trial)):
+            auto_place(trial)
+        sol = _anneal(trial, g, effort, seed + att, wl_weight=1.5, rotate=rotate, max_aspect=max_aspect)
+        if not sol:
+            tried.append({"gap": round(g, 2), "result": "overlap"})
+            g += 0.6
+            continue
+        R = []
+        for p in placed(trial):
+            x, y, r = sol[p.ref]
+            p.pcb = {"x": x, "y": y, "rot": int(r), "side": p.pcb.get("side", "top")}
+            w, h = _rect_dims(p, r)
+            R.append((x - w / 2, y - h / 2, x + w / 2, y + h / 2))
+        x0, y0 = min(r[0] for r in R), min(r[1] for r in R)
+        x1, y1 = max(r[2] for r in R), max(r[3] for r in R)
+        W = math.ceil((x1 - x0 + 2 * margin) / round_to) * round_to
+        H = math.ceil((y1 - y0 + 2 * margin) / round_to) * round_to
+        dx, dy = margin - x0 + (W - (x1 - x0 + 2 * margin)) / 2, margin - y0 + (H - (y1 - y0 + 2 * margin)) / 2
+        for p in placed(trial):
+            p.pcb["x"] = round(p.pcb["x"] + dx, 3)
+            p.pcb["y"] = round(p.pcb["y"] + dy, 3)
+        trial.board.w, trial.board.h = float(W), float(H)
+        ok, errs, routed = True, [], None
+        if route:
+            routed = autoroute(trial)
+            errs = [e for e in drc(trial) if e["level"] == "error"]
+            ok = not routed["failed"] and not errs
+        tried.append({"gap": round(g, 2), "board": [W, H], "routed": ok, "drc_errors": len(errs)})
+        if ok and (best is None or W * H < best[0]):
+            best = (W * H, trial, errs)
+            break                                           # smallest gap that routes: done
+        g += 0.6                                            # crowded: give the router more room
+    if best is None:
+        return {"before": before, "after": before, "area_saved_pct": 0.0, "routed": False, "attempts": tried,
+                "message": "No smaller board routed cleanly; the layout is unchanged"}
+    _area, trial, errs = best
+    if trial.board.w * trial.board.h >= before[0] * before[1] - 1e-6 and route and c.traces:
+        return {"before": before, "after": before, "area_saved_pct": 0.0, "routed": True, "attempts": tried,
+                "message": "The current board is already as small as the optimiser can make it"}
+    for p in c.parts:
+        q = next((t for t in trial.parts if t.ref == p.ref), None)
+        if q is not None:
+            p.pcb = q.pcb
+    c.board = trial.board
+    c.traces, c.vias = trial.traces, trial.vias
+    after = (c.board.w, c.board.h)
+    return {"before": before, "after": after,
+            "area_saved_pct": round(100 * (1 - after[0] * after[1] / max(before[0] * before[1], 1e-9)), 1),
+            "routed": route, "drc_errors": len(errs), "attempts": tried}

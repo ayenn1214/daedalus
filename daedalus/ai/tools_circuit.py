@@ -21,7 +21,7 @@ TOOL = {
         "voltages per net, currents and power per part, and for tran/ac a summary per net: min/max/final or the "
         "-3 dB point) | spice (netlist text) | "
         "board (w, h mm, track, clearance, thickness) | auto_place | place (ref, x, y mm, rot, side top|bottom) | "
-        "autoroute | clear_routing | drc | gerbers (path .zip) | export_schematic (path .svg/.pdf) | "
+        "autoroute | optimize_size (margin, gap, max_aspect, effort: smallest board that routes with a clean DRC; returns before/after size) | clear_routing | drc | gerbers (path .zip) | export_schematic (path .svg/.pdf) | "
         "to_3d (what both|board|components → the board as a solid in its own object 'PCB <circuit>'). "
         "Parts: resistor, capacitor, capacitor_pol, inductor, potentiometer, fuse, crystal, diode, diode_power, "
         "zener, led_red/green/blue/yellow/white, npn, pnp, nmos, pmos, opamp, reg_7805, ne555, arduino_uno, "
@@ -32,13 +32,13 @@ TOOL = {
     "input_schema": {"type": "object", "properties": {
         "action": {"type": "string", "enum": ["library", "list", "new", "delete", "get", "add_part", "set_part",
                                               "remove_part", "connect", "wire", "label", "annotate", "erc", "nets",
-                                              "bom", "simulate", "spice", "board", "auto_place", "place", "autoroute",
+                                              "bom", "simulate", "spice", "board", "auto_place", "place", "autoroute", "optimize_size",
                                               "clear_routing", "drc", "gerbers", "export_schematic", "to_3d"]},
         "circuit": S, "search": S, "kind": S, "x": N, "y": N, "rot": N, "mirror": {"type": "boolean"}, "value": S,
         "ref": S, "new_ref": S, "params": {"type": "object"}, "pairs": {"type": "array", "items": {"type": "array"}},
         "points": {"type": "array", "items": {"type": "array"}}, "name": S, "analysis": S, "tstop": N, "steps": N,
         "fstart": N, "fstop": N, "points_ac": N, "source": S, "w": N, "h": N, "track": N, "clearance": N,
-        "thickness": N, "side": S, "path": S, "what": S},
+        "thickness": N, "side": S, "path": S, "what": S, "margin": N, "gap": N, "max_aspect": N, "effort": N},
         "required": ["action"]},
 }
 
@@ -165,6 +165,9 @@ def run(doc, args: dict) -> str:
             PCB.auto_place(c)
         out.update(PCB.autoroute(c))
         out["unrouted"] = len(PCB.ratsnest(c))
+    elif a == "optimize_size":
+        out.update(PCB.optimize_size(c, **{k: float(args[k]) for k in ("margin", "gap", "max_aspect") if k in args},
+                                     **({"effort": int(args["effort"])} if "effort" in args else {})))
     elif a == "clear_routing":
         PCB.clear_routing(c)
     elif a == "drc":

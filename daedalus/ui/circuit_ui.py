@@ -1060,6 +1060,7 @@ class CircuitPage(QWidget):
                 ("Auto-place", "Place every footprint in rows, connected parts together", self.auto_place),
                 ("Route tracks", "Draw a track by hand (click a pad, corners, double-click)", lambda: self.pcbv.set_tool("route")),
                 ("Autoroute", "Route every unrouted connection on two layers", self.autoroute),
+                ("Optimise size…", "Find the smallest board that still routes and passes DRC", self.optimize_size),
                 ("Clear routing", "Remove all tracks and vias", self.clear_routing),
                 ("DRC", "Design rule check: clearances, unrouted, off-board, overlaps", self.drc),
                 ("Gerbers + drill…", "Zip of Gerber RS-274X layers and Excellon drill, for a board house", self.gerbers),
@@ -1397,6 +1398,50 @@ class CircuitPage(QWidget):
             for f in r["failed"]:
                 self.drc_list.addItem("⛔ not routed: " + f)
         self.pcbv.update()
+
+    def optimize_size(self):
+        from PySide6.QtWidgets import QDialog, QDialogButtonBox
+        d = QDialog(self)
+        d.setWindowTitle("Optimise board size")
+        f = QFormLayout(d)
+        margin, gap, aspect = QDoubleSpinBox(), QDoubleSpinBox(), QDoubleSpinBox()
+        for sb, val, lo, hi, suf in ((margin, 1.5, 0.5, 20, " mm"), (gap, 1.0, 0.2, 10, " mm"), (aspect, 2.0, 1.0, 10, " : 1")):
+            sb.setRange(lo, hi)
+            sb.setValue(val)
+            sb.setSingleStep(0.25)
+            sb.setSuffix(suf)
+        effort = QComboBox()
+        effort.addItems(["Quick", "Normal", "Thorough"])
+        effort.setCurrentIndex(1)
+        rot = QCheckBox("Rotate parts")
+        rot.setChecked(True)
+        f.addRow(QLabel("Anneals the placement (area + wire length), shrinks the board around it and autoroutes to "
+                        "check it. Needs no overlaps and a clean DRC; spreads parts out and retries if routing fails."))
+        f.addRow("Edge margin", margin)
+        f.addRow("Min. gap between parts", gap)
+        f.addRow("Max. aspect ratio", aspect)
+        f.addRow("Effort", effort)
+        f.addRow(rot)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(d.accept)
+        bb.rejected.connect(d.reject)
+        f.addRow(bb)
+        if not d.exec():
+            return
+        self._status("Optimising board size…")
+        try:
+            r = PCB.optimize_size(self.c, margin=margin.value(), gap=gap.value(), max_aspect=aspect.value(),
+                                  effort=(1200, 3000, 8000)[effort.currentIndex()], rotate=rot.isChecked())
+        except ValueError as e:
+            return QMessageBox.warning(self, "Optimise", str(e))
+        if r.get("message"):
+            QMessageBox.information(self, "Optimise", r["message"])
+            return
+        self._sync_board_fields()
+        self._changed(f"Board {r['before'][0]:g}×{r['before'][1]:g} → {r['after'][0]:g}×{r['after'][1]:g} mm "
+                      f"(−{r['area_saved_pct']:g} %)")
+        self.pcbv.fit()
+        self.drc()
 
     def clear_routing(self):
         PCB.clear_routing(self.c)

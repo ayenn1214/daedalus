@@ -228,3 +228,14 @@ def test_ui(qapp, tmp_path):
     svg = (tmp_path / "s.svg").read_text()
     assert svg.count("<path") + svg.count("<polyline") + svg.count("<line") > 20
     pg.grab()
+
+
+def test_optimize_size():
+    c = led_driver()
+    c.board.w, c.board.h = 80, 60
+    PCB.auto_place(c, fit_board=False)
+    PCB.autoroute(c)
+    r = PCB.optimize_size(c)
+    w, h = r["after"]
+    assert r["area_saved_pct"] > 40 and max(w, h) / min(w, h) <= 2.05
+    assert PCB.drc(c) == [] and not PCB.ratsnest(c)
