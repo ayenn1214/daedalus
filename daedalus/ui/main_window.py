@@ -126,6 +126,7 @@ class MainWindow(QMainWindow):
         self.layers = LayersPanel(self.doc)
         self.layers.move_requested.connect(self._move_selected_to_layer)
         self.objects_panel = ObjectsPanel(self.doc)
+        self.objects_panel.drawings_requested.connect(lambda scope: self.component_drawings(scope or None))
         self.mates_panel = MatesPanel(self.doc)
         self.mates_panel.drive_requested.connect(self.drive)
         self.physics_panel = PhysicsPanel(self.doc, self.view)
@@ -621,6 +622,8 @@ class MainWindow(QMainWindow):
         ]), "Manufacture")
         tabs.addTab(tab([
             ("Drawing", "📐", "New drawing: standard views, dimensions, title block", self.new_drawing),
+            ("All parts", "▦", "Drawings for all components: a detail drawing for every subassembly and part",
+             lambda: self.component_drawings()),
             ("Sheets", "▤", "Open the drawing editor", self.show_drawings),
             ("Open 2D", "⎘", "Open a DXF / DWG / SVG / HPGL file for editing", self.open_2d),
             ("Flat dwg", "⬒", "Drawing of a sheet-metal flat pattern", lambda: (self.show_drawings(),
@@ -2771,6 +2774,15 @@ class MainWindow(QMainWindow):
             return self._need("Model something first — drawings are made from the 3D model.")
         self.show_drawings()
         self.drawing_page.new_drawing()
+
+    def component_drawings(self, scope: str | None = None):
+        """Assembly level: a detail drawing for every subassembly and distinct part."""
+        if not self._module_on("drawing"):
+            return None
+        if not self.doc.result.bodies:
+            return self._need("Model something first — drawings are made from the 3D model.")
+        self.show_drawings()
+        return self.drawing_page.component_drawings(scope)
 
     def open_2d(self, path=None):
         if not self._module_on("drawing"):

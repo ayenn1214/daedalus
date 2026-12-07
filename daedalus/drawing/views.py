@@ -37,7 +37,7 @@ def _named_shapes(doc, view):
         b = doc.result.bodies.get(n)
         if b is None:
             continue
-        p = poses.get(n, [0] * 6)
+        p = [0] * 6 if view.get("local") else poses.get(n, [0] * 6)     # local: the part in its own frame
         out.append((n, b.moved(location_of(p)) if any(p) else b))
     return out
 
@@ -843,12 +843,16 @@ def nice_scale(extent_w, extent_h, avail_w, avail_h):
     return [1, 200]
 
 
-def standard_views(doc, drawing: Drawing, sheet: Sheet, which=("front", "top", "right", "iso"), objects=None):
-    """Lay out a standard view set on a sheet with an automatic scale."""
+def standard_views(doc, drawing: Drawing, sheet: Sheet, which=("front", "top", "right", "iso"), objects=None,
+                   local=False):
+    """Lay out a standard view set on a sheet with an automatic scale (local: the parts in their own frame, not
+    where the assembly puts them — detail drawings)."""
     opts = drawing.options
     W, H = sheet.dims()
     base = {"id": new_id(), "kind": "base", "dir": which[0], "objects": objects or [], "label": "",
             "hidden": opts.hidden_lines}
+    if local:
+        base["local"] = True
     compute(doc, base, opts)
     x0, y0, x1, y1 = base["_bbox"]
     bw, bh = x1 - x0, y1 - y0
@@ -858,6 +862,8 @@ def standard_views(doc, drawing: Drawing, sheet: Sheet, which=("front", "top", "
         v = {"id": new_id(), "kind": "iso" if name in ("iso", "dimetric", "trimetric", "oblique") else "projected", "dir": name,
              "objects": objects or [], "parent": base["id"], "hidden": opts.hidden_lines if name not in
              ("iso", "dimetric", "trimetric", "oblique") else False, "center": base["center"]}
+        if local:
+            v["local"] = True
         compute(doc, v, opts)
         others.append(v)
     ext_w = bw + sum((v["_bbox"][2] - v["_bbox"][0]) for v in others if v["dir"] in ("right", "left", "iso")) + 1e-6

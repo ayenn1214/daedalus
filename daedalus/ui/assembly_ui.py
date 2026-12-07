@@ -664,6 +664,7 @@ class AssemblyController(QObject):
 
 class ObjectsPanel(QWidget):
     selection_changed = Signal(list)          # object names picked in the list (Ctrl/Shift for several)
+    drawings_requested = Signal(str)          # "" = every component, or a subassembly's name
 
     def __init__(self, doc, parent=None):
         super().__init__(parent)
@@ -689,6 +690,8 @@ class ObjectsPanel(QWidget):
         self.tree.itemClicked.connect(self._clicked)
         self.tree.itemDoubleClicked.connect(self._double)
         self.tree.itemSelectionChanged.connect(self._sel_changed)
+        self.tree.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.tree.customContextMenuRequested.connect(self._menu)
         lay.addWidget(self.tree)
         row = QHBoxLayout()
         for text, fn, tip in (("+ Object", self.add, "New empty object (becomes active)"),
@@ -756,6 +759,16 @@ class ObjectsPanel(QWidget):
                 self.tree.setCurrentItem(it)
             it.setSelected(o.name in self.multi or (not self.multi and o.name == sel))
         self.tree.blockSignals(False)
+
+    def _menu(self, pos):
+        from PySide6.QtWidgets import QMenu
+        it = self.tree.itemAt(pos)
+        sub = it.data(1, Qt.UserRole + 1) if it is not None else None
+        m = QMenu(self)
+        if sub:
+            m.addAction(f"Drawings for {sub} and its parts…", lambda: self.drawings_requested.emit(sub))
+        m.addAction("Drawings for all components…", lambda: self.drawings_requested.emit(""))
+        m.exec(self.tree.viewport().mapToGlobal(pos))
 
     def set_multi(self, names):
         self.multi = list(names)

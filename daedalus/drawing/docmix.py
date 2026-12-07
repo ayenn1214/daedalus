@@ -23,7 +23,8 @@ class DrawingDocMixin:
 
     def new_drawing(self, name: str | None = None, size: str = "A3", views=("front", "top", "right", "iso"),
                     objects=None, standard: str | None = None, units: str | None = None, landscape: bool = True,
-                    title: dict | None = None, bom: bool | None = None, flat: str | None = None):
+                    title: dict | None = None, bom: bool | None = None, flat: str | None = None, local: bool = False,
+                    _undo: bool = True):
         """A drawing sheet with a standard view set laid out at an automatic scale."""
         from ..drawing import views as dv
         from ..drawing.model import SHEETS, Drawing, Sheet
@@ -38,7 +39,8 @@ class DrawingDocMixin:
         name = name or f"Drawing{len(self.drawings) + 1}"
         if any(d.name == name for d in self.drawings):
             raise FeatureError(f"A drawing named '{name}' exists")
-        self.checkpoint()
+        if _undo:
+            self.checkpoint()
         dr = Drawing(name=name)
         if standard:
             dr.options.standard = standard
@@ -59,7 +61,7 @@ class DrawingDocMixin:
                      scale_factor(sh.scale), scale=scale_factor(sh.scale))
             sh.views.append(v)
         elif views:
-            placed = dv.standard_views(self, dr, sh, tuple(views), objects=list(objects or []))
+            placed = dv.standard_views(self, dr, sh, tuple(views), objects=list(objects or []), local=local)
             multi = len([o for o in self.objects if self.result.bodies.get(o.name) is not None]) > 1
             if placed and (bom if bom is not None else multi):
                 iso = next((v for v in placed if v["dir"] in ("iso", "dimetric", "trimetric", "oblique")), placed[0])
@@ -74,8 +76,214 @@ class DrawingDocMixin:
         self.drawings.append(dr)
         dv.regenerate(self, dr)
         self.dirty = True
-        self._emit()
+        if _undo:
+            self._emit()
         return dr
+
+    def component_drawings(self, standard_parts: bool = False) -> list[dict]:
+        """What 'Drawings for all components' would make: one row per subassembly and per distinct part (instances
+        and copies of one part share a drawing). Rows: level, kind, name, number, objects, qty, exists."""
+        from ..drawing.practice import drawing_numbers
+        rows = drawing_numbers(self, dict(getattr(self, "numbering", None) or {}))[1:]
+        have = {d.name for d in self.drawings}
+        out = []
+        for r in rows:
+            if r["kind"] == "standard" and not standard_parts:
+                continue
+            r = dict(r)
+            r["qty"] = len(r["objects"])
+            r["drawing"] = self._component_drawing_name(r)
+            r["exists"] = r["drawing"] in have
+            out.append(r)
+        return out
+
+    def _views_fit(self, dr, pad: float = 14.0) -> bool:
+        """Every view (with room for its dimensions) inside the frame and clear of the title block and parts list."""
+        from ..drawing import practice as P
+        sh = dr.sheets[0]
+        fx0, fy0, fx1, fy1 = P.frame_rect(dr, sh)
+        tx0, ty0, tx1, ty1 = P.title_block_rect(dr, sh)
+        for v in sh.views:
+            if "_bbox" not in v or v.get("x") is None:
+                continue
+            k = float(v.get("scale", 1.0))
+            c = v.get("center") or [0, 0, 0]
+            b = v["_bbox"]
+            x0, y0 = v["x"] + b[0] * k - pad, v["y"] + b[1] * k - pad
+            x1, y1 = v["x"] + b[2] * k + pad, v["y"] + b[3] * k + pad
+            del c
+            if x0 < fx0 or y0 < fy0 or x1 > fx1 or y1 > fy1:
+                return False
+            top = ty1
+            if v.get("bom"):
+                try:
+                    top += 6.0 * (len(self.bom()) + 1)
+                except Exception:  # noqa: BLE001
+                    pass
+            if x1 > tx0 and y0 < top:
+                return False
+        return True
+
+    @staticmethod
+    def _component_drawing_name(r) -> str:
+        return f"{r['number']} {r['name']}".strip() if r.get("number") else str(r["name"])
+
+    def generate_drawings(self, kinds=("part", "subassembly"), standard_parts: bool = False, size: str = "auto",
+                          views=("front", "top", "right", "iso"), standard: str | None = None,
+                          units: str | None = None, one_drawing: bool = False, flat_patterns: bool = True,
+                          replace: bool = False, only=None, pdf_dir: str | Path | None = None,
+                          name: str = "Component drawings") -> dict:
+        """A detail drawing for every subassembly and every distinct part of the assembly (one undo step).
+        Parts are drawn in their own frame; subassemblies as placed, with balloons and their own parts list.
+        size auto picks the smallest sheet that fits at 1:2 or larger (A4–A1, or Letter–ANSI D with ANSI);
+        one_drawing puts every component on its own sheet of one drawing; flat_patterns adds a flat-pattern sheet
+        to sheet-metal parts; existing component drawings are kept unless replace; only = names to make;
+        pdf_dir exports each drawing as a PDF. Returns {made, skipped, pdfs}."""
+        from ..drawing import views as dv
+        from ..drawing.model import SHEETS, Sheet, scale_factor
+        alias = {"parts": "part", "subassemblies": "subassembly", "standard_parts": "standard",
+                 "standards": "standard"}
+        want = {alias.get(k, k) for k in (kinds or ())}
+        if standard_parts:
+            want.add("standard")
+        bad = want - {"part", "subassembly", "standard"}
+        if bad:
+            raise FeatureError(f"kinds: part | subassembly | standard (not {sorted(bad)})")
+        if not want:
+            raise FeatureError("Nothing to draw — pick parts and/or subassemblies")
+        rows = [r for r in self.component_drawings(standard_parts="standard" in want) if r["kind"] in want]
+        if only:
+            keep = {str(x) for x in only}
+            rows = [r for r in rows if r["name"] in keep or r["drawing"] in keep or r["number"] in keep]
+        if not rows:
+            raise FeatureError("The model has no components to draw" + (" with those names" if only else ""))
+        ansi = (standard or "").upper() == "ANSI" or (units == "in" and not standard)
+        ladder = ["Letter (A)", "Tabloid (B)", "ANSI C", "ANSI D"] if ansi else ["A4", "A3", "A2", "A1"]
+        if size != "auto" and (size not in SHEETS or size in ("Model space", "Custom")):
+            raise FeatureError(f"size: auto or one of {[k for k in SHEETS if k not in ('Model space', 'Custom')]}")
+
+        def pick_size(objs, local):
+            if size != "auto":
+                return size
+            from ..core.assembly import location_of
+            boxes = []
+            for n in objs:
+                b = self.result.bodies.get(n)
+                if b is None:
+                    continue
+                o = self.obj(n)
+                if not local and any(o.pose):
+                    b = b.moved(location_of(o.pose))
+                boxes.append(b.bounding_box())
+            if not boxes:
+                return ladder[1]
+            ext = [max(bb.max.X for bb in boxes) - min(bb.min.X for bb in boxes),
+                   max(bb.max.Y for bb in boxes) - min(bb.min.Y for bb in boxes),
+                   max(bb.max.Z for bb in boxes) - min(bb.min.Z for bb in boxes)]
+            e = sorted(ext, reverse=True)
+            need_w, need_h = e[0] + e[1], e[1] + e[2]          # base + side view across, base + top view up
+            for nm in ladder:
+                W, H = Sheet(size=nm).dims()
+                if need_w * 0.5 <= (W - 40) * 0.75 + 1e-6 and need_h * 0.5 <= (H - 70) * 0.8 + 1e-6:
+                    return nm                                   # fits at 1:2 or better
+            return ladder[-1]
+
+        self.checkpoint()
+        made, skipped, pdfs = [], [], []
+        book = None
+        if one_drawing:
+            book = next((d for d in self.drawings if d.name == name), None)
+            if book is not None and replace:
+                self.drawings.remove(book)
+                book = None
+            if book is not None:
+                skipped.append({"name": name, "why": "exists (replace to remake)"})
+                rows = []
+        tmp = 0
+        for r in rows:
+            local = r["kind"] != "subassembly"
+            objs = r["objects"][:1] if local else list(r["objects"])
+            dname = r["drawing"]
+            if not one_drawing:
+                old = next((d for d in self.drawings if d.name == dname), None)
+                if old is not None and not replace:
+                    skipped.append({"name": dname, "why": "exists"})
+                    continue
+                if old is not None:
+                    self.drawings.remove(old)
+            title = {"title": str(r["name"])[:60]}
+            if r.get("number"):
+                title["number"] = r["number"]
+            o0 = self.obj(r["objects"][0])
+            if r["kind"] != "subassembly" and o0.description:
+                title["title"] = f"{r['name']} — {o0.description}"[:60]
+            if r["qty"] > 1 and r["kind"] != "subassembly":
+                title["project"] = f"QTY {r['qty']} PER ASSY"
+            tmp += 1
+            nm = dname if not one_drawing else f"__component_tmp_{tmp}"
+            sz = pick_size(objs, local)
+            try:
+                while True:
+                    dr = self.new_drawing(name=nm, size=sz, views=tuple(views), objects=objs, standard=standard,
+                                          units=units, title=title, bom=r["kind"] == "subassembly", local=local,
+                                          _undo=False)
+                    nxt = ladder.index(sz) + 1 if size == "auto" and sz in ladder else len(ladder)
+                    if (scale_factor(dr.sheets[0].scale) >= 0.5 - 1e-9 and self._views_fit(dr)) \
+                            or nxt >= len(ladder):
+                        break               # 1:2 or larger and clear of the frame and title block, or biggest sheet
+                    self.drawings.remove(dr)
+                    sz = ladder[nxt]
+            except FeatureError as e:
+                skipped.append({"name": dname, "why": str(e)})
+                continue
+            sh = dr.sheets[0]
+            sh.name = (r.get("number") or str(r["name"]))[:31] if one_drawing else "Sheet1"
+            if r["kind"] != "subassembly":
+                frames = any(f.obj == o0.name and f.TYPE in ("frame", "edge_weld", "weld_bead") and not f.suppressed
+                             for f in self.features)
+                for v in sh.views:
+                    if not frames:
+                        for k in ("cutlist", "cutlist_balloons", "weld_symbols", "weld_table"):
+                            v.pop(k, None)
+                    v.pop("balloons", None)
+                    v.pop("bom", None)
+            if flat_patterns and r["kind"] != "subassembly":
+                fls = [k for k, v in self.result.flats.items() if v.get("object") == o0.name]
+                if fls:
+                    fs = Sheet(size=sh.size, landscape=True, title=dict(title), name=(sh.name + " FLAT")[:31]
+                               if one_drawing else "Flat pattern")
+                    v = {"id": dv.new_id(), "kind": "flat", "feature": fls[0], "label": "FLAT PATTERN"}
+                    dv.compute(self, v, dr.options)
+                    x0, y0, x1, y1 = v["_bbox"]
+                    W, H = fs.dims()
+                    fs.scale = dv.nice_scale(x1 - x0, y1 - y0, W - 60, H - 90)
+                    k = scale_factor(fs.scale)
+                    v.update(x=W * 0.42 - (x0 + x1) / 2 * k, y=H * 0.58 - (y0 + y1) / 2 * k, scale=k)
+                    fs.views.append(v)
+                    dr.sheets.append(fs)
+            if one_drawing:
+                self.drawings.remove(dr)
+                if book is None:
+                    dr.name = name
+                    book = dr
+                    self.drawings.append(book)
+                else:
+                    book.sheets.extend(dr.sheets)
+            made.append({"drawing": name if one_drawing else dr.name, "kind": r["kind"], "name": r["name"],
+                         "number": r.get("number", ""), "sheets": len(dr.sheets), "size": sh.size})
+        for d in ([book] if one_drawing and book is not None and made else
+                  [d for d in self.drawings if d.name in {m["drawing"] for m in made}]):
+            dv.regenerate(self, d)
+        if pdf_dir and made:
+            out = Path(pdf_dir)
+            out.mkdir(parents=True, exist_ok=True)
+            names = [name] if one_drawing else [m["drawing"] for m in made]
+            for n in names:
+                safe = "".join(ch if ch.isalnum() or ch in " ._-()" else "_" for ch in n).strip() or "drawing"
+                pdfs.append(self.export_drawing(out / f"{safe}.pdf", n))
+        self.dirty = True
+        self._emit()
+        return {"made": made, "skipped": skipped, "pdfs": pdfs}
 
     def add_drawing_view(self, drawing: str | None = None, kind: str = "projected", dir: str = "front",
                          x: float | None = None, y: float | None = None, scale: float | None = None,
@@ -109,6 +317,8 @@ class DrawingDocMixin:
         s_sheet = scale_factor(sh.scale)
         v = {"id": dv.new_id(), "kind": kind, "objects": list(objects or (par or {}).get("objects", [])),
              "label": label, "exploded": exploded}
+        if par is not None and par.get("local") and not objects:
+            v["local"] = True                          # a view of a detail drawing stays in the part's frame
         if hidden is not None:
             v["hidden"] = hidden
         letters = [vv.get("section", {}).get("name") for vv in sh.views] + \

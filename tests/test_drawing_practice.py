@@ -2,6 +2,7 @@
 section types (full, half, offset, aligned, removed, revolved, broken-out), material hatching, oblique views."""
 import json
 import os
+from pathlib import Path
 
 import pytest
 
@@ -213,3 +214,89 @@ def test_dialogs(home):
     assert nd.tree.topLevelItem(0).text(1).startswith("900")
     nd.accept()
     assert doc.numbering["base"] == "900" and sh.title["number"].startswith("900")
+
+
+def test_generate_component_drawings(tmp_path):
+    doc = Document()
+    ex = ToolExecutor(doc)
+    for nm in ("Frame", "Arm", "Plate"):
+        ex.run("add_object", {"name": nm})
+        ex.run("add_sketch", {"plane": "XY", "entities": [{"type": "rect", "x": 0, "y": 0, "w": 40, "h": 20}]})
+        ex.run("add_extrude", {"sketch": doc.features[-1].name, "depth": 5})
+    ex.run("add_object", {"name": "Bolt"})
+    ex.run("add_sketch", {"plane": "XY", "entities": [{"type": "circle", "x": 0, "y": 0, "r": 3}]})
+    ex.run("add_extrude", {"sketch": doc.features[-1].name, "depth": 20})
+    doc.obj("Bolt").part_no = "SHCS M6x20"
+    doc.obj("Plate").pose = [300, 200, 50, 0, 90, 0]          # placed away from the origin, turned
+    doc.make_subassembly("Lift", ["Arm", "Plate"])
+    doc.set_numbering(base="12345")
+    rows = doc.component_drawings()
+    assert [r["name"] for r in rows] == ["Lift", "Arm", "Plate", "Frame"]           # no standard parts
+    assert rows[0]["drawing"] == "12345.01.00 Lift" and not any(r["exists"] for r in rows)
+    out = doc.generate_drawings()
+    assert [m["name"] for m in out["made"]] == ["Lift", "Arm", "Plate", "Frame"] and not out["skipped"]
+    names = [d.name for d in doc.drawings]
+    assert "12345.02.00 Frame" in names and "12345.01.02 Plate" in names
+    plate = doc.drawing("12345.01.02 Plate").sheets[0]
+    assert all(v.get("local") for v in plate.views) and all(v.get("objects") == ["Plate"] for v in plate.views)
+    assert plate.title["number"] == "12345.01.02" and plate.size in ("A4", "A3")
+    front = plate.views[0]
+    assert front["dir"] == "front" and max(abs(c) for c in front["center"][:2]) < 1e-6 \
+        and abs(front["center"][2] - 2.5) < 1e-6                                   # own frame, not the pose
+    lift = doc.drawing("12345.01.00 Lift").sheets[0]
+    assert any(v.get("bom") for v in lift.views) and not any(v.get("local") for v in lift.views)
+    from daedalus.drawing import render
+    texts = [p.get("text", "") for p in render.bom_table(doc, lift, drawing=doc.drawing("12345.01.00 Lift"))
+             if p["t"] == "text"]
+    assert "Arm" in texts and "Plate" in texts and "Frame" not in texts           # its own parts only
+    assert not any(v.get("bom") or v.get("balloons") for v in plate.views)
+    again = doc.generate_drawings()                                                # kept unless replace
+    assert not again["made"] and len(again["skipped"]) == 4
+    n = len(doc.drawings)
+    doc.undo()
+    assert len(doc.drawings) == n                                                  # nothing to undo from 'again'
+    r = doc.generate_drawings(kinds=["parts"], only=["Arm"], replace=True, pdf_dir=tmp_path / "pdf")
+    assert [m["name"] for m in r["made"]] == ["Arm"] and Path(r["pdfs"][0]).exists()
+    book = doc.generate_drawings(one_drawing=True, standard_parts=True, size="A3")
+    dr = doc.drawing("Component drawings")
+    assert [s.name for s in dr.sheets] == ["12345.01.00", "12345.01.01", "12345.01.02", "12345.02.00",
+                                           "SHCS M6x20"] and len(book["made"]) == 5
+    assert {s.size for s in dr.sheets} == {"A3"}
+    with pytest.raises(FeatureError):
+        doc.generate_drawings(kinds=["gears"])
+    with pytest.raises(FeatureError):
+        doc.generate_drawings(only=["Nope"])
+
+
+def test_component_drawings_ui_and_tool(tmp_path):
+    import os as _os
+    _os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from daedalus.ui.main_window import MainWindow
+    w = MainWindow()
+    doc = w.doc
+    ex = ToolExecutor(doc)
+    for nm in ("Base", "Arm"):
+        ex.run("add_object", {"name": nm})
+        ex.run("add_sketch", {"plane": "XY", "entities": [{"type": "rect", "x": 0, "y": 0, "w": 30, "h": 30}]})
+        ex.run("add_extrude", {"sketch": doc.features[-1].name, "depth": 4})
+    doc.make_subassembly("Swing", ["Arm"])
+    out = json.loads(ex.run("component_drawings", {"action": "list"})[0])
+    assert [c["name"] for c in out["components"]] == ["Swing", "Arm", "Base"]
+    from daedalus.ui.component_drawings_ui import ComponentDrawingsDialog, summary
+    dlg = ComponentDrawingsDialog(doc, w, scope="Swing")
+    assert [r["name"] for r in dlg.rows] == ["Swing", "Arm"] and len(dlg.chosen()) == 2
+    dlg._check_all(False)
+    dlg._items()[1].setCheckState(0, Qt.Checked)                      # just the Arm
+    dlg.run()
+    assert [m["name"] for m in dlg.result_info["made"]] == ["Arm"] and "Made 1 drawing" in summary(dlg.result_info)
+    dlg2 = ComponentDrawingsDialog(doc, w)
+    assert [it.text(5) for it in dlg2._items()] == ["", "exists", ""]
+    assert dlg2._items()[1].checkState(0) == Qt.Unchecked
+    r = json.loads(ex.run("component_drawings", {"action": "make", "size": "A4"})[0])
+    assert [m["name"] for m in r["made"]] == ["Swing", "Base"] and len(r["skipped"]) == 1
+    assert hasattr(w.objects_panel, "drawings_requested") and callable(w.component_drawings)
+    doc.dirty = False
+    w.close()

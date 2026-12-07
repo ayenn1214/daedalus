@@ -322,6 +322,14 @@ def bom_table(doc, sheet: Sheet, at=None, drawing=None):
         rows = doc.bom()
     except Exception:  # noqa: BLE001
         return []
+    shown = {o for v in sheet.views for o in (v.get("objects") or [])}
+    if shown and rows:                     # a subassembly drawing lists only its own parts, with its quantities
+        sub = []
+        for r in rows:
+            mine = [o for o in r.get("objects", []) if o in shown]
+            if mine:
+                sub.append(dict(r, qty=len(mine)))
+        rows = sub
     if not rows:
         return []
     from . import practice as P

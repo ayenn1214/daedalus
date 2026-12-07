@@ -86,6 +86,21 @@ TOOLS28 = [
                      "subassemblies_first, standard_parts, prefix, suffix, order model|name, levels. apply=true writes "
                      "them into the drawings' title blocks. Returns the numbered tree."),
      "input_schema": {"type": "object", "properties": {"options": {"type": "object"}, "apply": {"type": "boolean"}}}},
+    {"name": "component_drawings",
+     "description": ("Assembly level: a detail drawing for every subassembly and every distinct part (copies and "
+                     "pattern instances share one; QTY goes in the title block), numbered from drawing_numbers. "
+                     "action list (what would be made, and which exist) | make: kinds [part, subassembly, standard], "
+                     "standard_parts (fasteners / bought-out too), size auto|A4|A3|…|ANSI D, views, standard ISO|ANSI, "
+                     "units mm|in, one_drawing (one drawing with a sheet per component), flat_patterns (extra sheet "
+                     "for sheet-metal parts), replace (remake existing), only [names or drawing names], pdf_dir "
+                     "(export each to PDF). Parts are drawn in their own frame; subassemblies as placed with "
+                     "balloons and their own parts list. One undo step."),
+     "input_schema": {"type": "object", "properties": {
+         "action": {"type": "string", "enum": ["list", "make"]},
+         "kinds": {"type": "array", "items": S}, "standard_parts": {"type": "boolean"}, "size": S,
+         "views": {"type": "array", "items": S}, "standard": S, "units": S, "one_drawing": {"type": "boolean"},
+         "flat_patterns": {"type": "boolean"}, "replace": {"type": "boolean"},
+         "only": {"type": "array", "items": S}, "pdf_dir": S}, "required": ["action"]}},
     {"name": "sheet_format",
      "description": ("Drawing sheet format: list (built-in + saved formats) | set: name (e.g. 'ISO 5457 (filing "
                      "margin)', 'ASME Y14.1', 'Compact', or one you saved) or custom {margins [left,bottom,right,top] "
@@ -263,6 +278,16 @@ def run28(doc, name, args):
         if args.get("apply"):
             out["applied"] = d.apply_drawing_numbers()
         return J(out)
+    if name == "component_drawings":
+        if args["action"] == "list":
+            return J({"ok": True, "components": [{k: r[k] for k in ("level", "kind", "name", "number", "qty",
+                                                                      "drawing", "exists")}
+                                                  for r in d.component_drawings(bool(args.get("standard_parts")))]})
+        kw = {k: args[k] for k in ("kinds", "standard_parts", "size", "standard", "units", "one_drawing",
+                                   "flat_patterns", "replace", "only", "pdf_dir") if args.get(k) is not None}
+        if args.get("views"):
+            kw["views"] = tuple(args["views"])
+        return J({"ok": True, **d.generate_drawings(**kw)})
     if name == "sheet_format":
         from ..drawing import practice as P
         if args["action"] == "list":

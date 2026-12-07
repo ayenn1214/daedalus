@@ -1157,6 +1157,7 @@ class DrawingPage(QWidget):
         m = QMenu(self)
         if not self.lite:
             m.addAction("Drawing of the model…", self.new_drawing)
+            m.addAction("Drawings for all components…", self.component_drawings)
             m.addAction("Flat pattern drawing…", self.new_flat)
         m.addAction("Blank 2D drawing", self.new_blank)
         if self.lite:
@@ -1308,6 +1309,27 @@ class DrawingPage(QWidget):
         except FeatureError as e:
             return self._err("New drawing", e)
         self.refresh(fit=True, select=dr.name)
+
+    def component_drawings(self, scope: str | None = None):
+        """A detail drawing for every subassembly and part (or those under one subassembly)."""
+        from .component_drawings_ui import ComponentDrawingsDialog, summary
+        if not getattr(self.doc, "objects", None) or not self.doc.result.bodies:
+            return self._err("Component drawings", "Model something first — drawings are made from the 3D model.")
+        d = ComponentDrawingsDialog(self.doc, self, scope=scope)
+        if d.exec() != QDialog.Accepted or not d.result_info:
+            return None
+        info = d.result_info
+        first = (info["made"] or [{}])[0].get("drawing")
+        self.refresh(fit=True, select=first)
+        msg = summary(info)
+        try:
+            self.window().statusBar().showMessage(msg, 10000)
+        except Exception:  # noqa: BLE001
+            pass
+        if info.get("pdfs"):
+            QMessageBox.information(self, "Component drawings", msg + "\n\n" + str(
+                __import__("pathlib").Path(info["pdfs"][0]).parent))
+        return info
 
     def new_flat(self):
         flats = list(self.doc.result.flats)
