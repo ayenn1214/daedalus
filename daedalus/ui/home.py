@@ -23,6 +23,8 @@ START = [
     ("import", "Open STEP / IGES / STL…", ""),
     ("doodle", "Doodle → model", ""),
     ("drawing2d", "Open 2D drawing…", ""),
+    ("circuit", "New circuit (schematic · PCB)", ""),
+    ("circuit_open", "Open circuit…", ""),
 ]
 TOOLS = [
     ("std", "Standard parts library", "Ctrl+L"),
@@ -38,9 +40,10 @@ TIPS = [
     "Drag files onto the window to open or import them.",
     "Ctrl+Shift+H toggles the δ tool hub; drag it anywhere in the view.",
     "Right-click a recent file to pin it, show it in its folder or forget it.",
+    "New circuit draws a schematic, simulates it and lays out the PCB — Gerbers + drill zip ready for a board house.",
 ]
 
-EXT_COL = {"daedalus": theme.ACCENT_LINE, "strata": theme.ACCENT_LINE, "step": "#4f9fd8", "stp": "#4f9fd8",
+EXT_COL = {"dcircuit": "#3fb68b", "daedalus": theme.ACCENT_LINE, "strata": theme.ACCENT_LINE, "step": "#4f9fd8", "stp": "#4f9fd8",
            "iges": "#7a8fd8", "igs": "#7a8fd8", "stl": "#57ab5a", "obj": "#57ab5a", "3mf": "#57ab5a",
            "brep": "#b591e8", "dxf": "#d4a72c", "dwg": "#d4a72c", "sldprt": "#e5534b", "sldasm": "#e5534b"}
 
@@ -171,7 +174,8 @@ class _Logo(QWidget):
 
 class HomePage(QWidget):
     open_requested = Signal(str)
-    action = Signal(str)             # new, open, import, doodle, drawing2d, std, inventory, sw, fusion, back,
+    action = Signal(str)             # new, open, import, doodle, drawing2d, circuit, circuit_open, std, inventory,
+    #                                  sw, fusion, back,
     #                                  recover:<id>, discard:<id>
 
     def __init__(self, recent, settings, version="", parent=None):
@@ -266,7 +270,7 @@ class HomePage(QWidget):
         top.addWidget(title)
         top.addSpacing(16)
         self.seg = QButtonGroup(self)
-        for i, t in enumerate(("All", "Pinned", "Parts", "CAD imports")):
+        for i, t in enumerate(("All", "Pinned", "Parts", "CAD imports", "Circuits")):
             b = QPushButton(t)
             b.setObjectName("seg")
             b.setCheckable(True)
@@ -360,7 +364,9 @@ class HomePage(QWidget):
         elif mode == 2:
             rows = [r for r in rows if r["ext"] in ("daedalus", "strata")]
         elif mode == 3:
-            rows = [r for r in rows if r["ext"] not in ("daedalus", "strata")]
+            rows = [r for r in rows if r["ext"] not in ("daedalus", "strata", "dcircuit")]
+        elif mode == 4:
+            rows = [r for r in rows if r["ext"] == "dcircuit"]
         self.cards.clear()
         for r in rows:
             it = QListWidgetItem()

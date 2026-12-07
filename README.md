@@ -124,6 +124,7 @@ python -m daedalus                  # or: python -m daedalus part.daedalus
 | `--only sim` | 3D view with the Simulation and Evaluate tools; modelling tools hidden | Yes |
 | `--only drawing` | 2D drawings: DXF/DWG/SVG/HPGL editing, blank sheets, title blocks, export | No (~1 s start) |
 | `--only inventory` | DIMS inventory | No (~1 s start) |
+| `--only circuit` | Circuits: schematic, simulation, PCB, Gerbers, simulated Arduino; `.dcircuit` files | No (~1 s start) |
 | `--only drawing,inventory` | Both, as tabs | No |
 
 - **Saving a choice:** Help ▸ Startup modules… saves the set to use when no flag is given.

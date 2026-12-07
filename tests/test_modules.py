@@ -56,7 +56,8 @@ def test_light_modules_never_load_the_kernel():
     out = _run(f"""
         import sys
         from daedalus.drawing.doc2d import Doc2D
-        from daedalus.ui import lite_window, drawing_ui, inventory_ui
+        from daedalus.ui import lite_window, drawing_ui, inventory_ui, circuit_ui
+        from daedalus.circuit import files, sim, pcb, mcu
         print(sorted(m for m in {HEAVY!r} if m in sys.modules))
     """)
     assert out == "[]"

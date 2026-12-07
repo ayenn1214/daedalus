@@ -962,9 +962,10 @@ class CircuitPage(QWidget):
     status = Signal(str)
     board_requested = Signal(str)
 
-    def __init__(self, doc_getter, parent=None):
+    def __init__(self, doc_getter, parent=None, lite=False):
         super().__init__(parent)
         self._doc = doc_getter
+        self.lite = lite                   # Circuits module on its own: no 3D model to link to
         self.c = Circuit()
         self.undo_stack: list = []
         self.redo_stack: list = []
@@ -976,6 +977,7 @@ class CircuitPage(QWidget):
         h.setContentsMargins(6, 3, 6, 3)
         back = QPushButton("◀ 3D model")
         back.clicked.connect(self.leave)
+        back.setVisible(not lite)
         h.addWidget(back)
         self.box = QComboBox()
         self.box.setMinimumWidth(140)
@@ -983,7 +985,9 @@ class CircuitPage(QWidget):
         h.addWidget(self.box)
         for text, tip, fn in (("New", "New circuit", self.new), ("Rename", "Rename this circuit", self.rename),
                               ("Delete", "Delete this circuit", self.delete), ("↶", "Undo (Ctrl+Z)", self.undo),
-                              ("↷", "Redo (Ctrl+Y)", self.redo)):
+                              ("↷", "Redo (Ctrl+Y)", self.redo)) + (() if lite else (
+                              ("Import…", "Add the circuits from a .dcircuit file", self.import_file),
+                              ("Export…", "Save this circuit as a .dcircuit file", self.export_file))):
             b = QToolButton()
             b.setText(text)
             b.setToolTip(tip)
@@ -1104,6 +1108,8 @@ class CircuitPage(QWidget):
                 ("Corner holes", "M3 mounting holes at the corners", self.corner_holes),
                 ("Board → 3D model", "Add the board (with parts) to the 3D model as its own object", self.to_3d),
                 ("Mount on part…", "Place the 3D board on a face of another part, with standoffs", self.mount)):
+            if self.lite and fn in (self.outline_from_sketch, self.to_3d, self.mount):
+                continue                    # these need the 3D model
             b = QPushButton(text)
             b.setToolTip(tip)
             b.clicked.connect(fn)
@@ -1577,7 +1583,37 @@ class CircuitPage(QWidget):
         self.sync_3d()
         self.closed.emit()
 
+    def import_file(self, path=None):
+        from ..circuit import files as CF
+        if not path:
+            path, _ = QFileDialog.getOpenFileName(self, "Import circuits", "", CF.FILTER)
+        if not path:
+            return []
+        try:
+            names = CF.import_into(self._doc(), path)
+        except Exception as e:  # noqa: BLE001
+            QMessageBox.warning(self, "Import circuits", str(e))
+            return []
+        if names:
+            self.c = Circuit(names[0])
+            self.refresh()
+            self._status(f"Imported {', '.join(names)}")
+        return names
+
+    def export_file(self, path=None):
+        from ..circuit import files as CF
+        self._save()
+        if not path:
+            path, _ = QFileDialog.getSaveFileName(self, "Export circuit", f"{self.c.name}{CF.EXT}", CF.FILTER)
+        if not path:
+            return None
+        p = CF.export_from(self._doc(), path, [self.c.name])
+        self._status(f"Saved {p}")
+        return p
+
     def sync_3d(self):
+        if self.lite:
+            return
         from ..circuit.link3d import sync_boards
         try:
             done = sync_boards(self._doc(), self.c)

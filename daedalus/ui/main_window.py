@@ -92,6 +92,8 @@ class MainWindow(QMainWindow):
         self.home = HomePage(self.recent, self.settings, __version__)
         self.home.open_requested.connect(lambda p: self.open_path(p))
         self.home.action.connect(self._home_action)
+        for k in ("circuit", "circuit_open"):            # Circuits module off → no circuit start buttons
+            self.home.buttons[k].setVisible("circuit" in self.mods)
         self.stack.addWidget(self.home)                  # index 5
         self.HOME = 5
         from .quote_ui import QuotePage
@@ -317,6 +319,12 @@ class MainWindow(QMainWindow):
             path, _ = QFileDialog.getOpenFileName(self, "Open CAD file", self._dir(), self.IMPORT_FILTER)
             if path:
                 self.open_path(path, confirmed=True)
+            return
+        if key == "circuit":
+            self.new_circuit()
+            return
+        if key == "circuit_open":
+            self.open_circuit_file()
             return
         self._leave_home()
         fn = {"doodle": self.open_doodle, "drawing2d": self.open_2d, "std": self.show_std_library,
@@ -1632,7 +1640,9 @@ class MainWindow(QMainWindow):
         f.addSeparator()
         dr_acts = [act(f, "Open 2D drawing (DXF/DWG/SVG)…", self.open_2d), act(f, "Drawings…", self.show_drawings,
                                                                                "Ctrl+D")]
-        act(f, "Circuit maker (schematic · simulate · PCB)…", self.show_circuits, "Ctrl+Shift+E")
+        cir_acts = [act(f, "New circuit (schematic · simulate · PCB)", lambda: self.new_circuit()),
+                    act(f, "Circuits…", lambda: self.show_circuits(), "Ctrl+Shift+E"),
+                    act(f, "Open circuit file (.dcircuit)…", lambda: self.open_circuit_file())]
         f.addSeparator()
         act(f, "Standard parts library…", self.show_std_library, "Ctrl+L")
         act(f, "Save object as standard part…", self.save_std_part, "Ctrl+Shift+L")
@@ -1641,7 +1651,7 @@ class MainWindow(QMainWindow):
         act(f, "Quote…", self.show_quote, "Ctrl+Alt+Q")
         act(f, "Simulate G-code file…", lambda: self.simulate_gcode())
         inv_acts.append(act(f, "Send BOM to inventory…", self.send_bom_to_inventory))
-        for key, acts in (("drawing", dr_acts), ("inventory", inv_acts)):
+        for key, acts in (("drawing", dr_acts), ("inventory", inv_acts), ("circuit", cir_acts)):
             for a in acts:
                 a.setVisible(key in self.mods)
         f.addSeparator()
@@ -2078,6 +2088,9 @@ class MainWindow(QMainWindow):
         if str(path or "").lower().endswith(".pdf"):
             from .pdf_ui import open_pdf
             open_pdf(str(path), self)
+            return
+        if str(path or "").lower().endswith(".dcircuit"):        # circuits join the current document
+            self.open_circuit_file(str(path))
             return
         if not confirmed and not self._confirm_discard():
             return
@@ -2697,11 +2710,49 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentIndex(3)
 
     def show_circuits(self, tab: int = 0):
+        if not self._module_on("circuit"):
+            return
         if self._sketching:
             return self._need("Finish or cancel the sketch first.")
         self.circuit_page.refresh()
         self.stack.setCurrentIndex(self.CIRCUIT)
         self.circuit_page.tabs.setCurrentIndex(tab)
+
+    def new_circuit(self, name=None):
+        """A new circuit in this document, opened in the circuit maker (Home ▸ New circuit)."""
+        if not self._module_on("circuit"):
+            return None
+        if self._sketching:
+            self._need("Finish or cancel the sketch first.")
+            return None
+        from ..circuit.model import Circuit, circuits, new_circuit
+        have = circuits(self.doc)
+        if len(have) == 1 and not have[0].parts and not name:
+            c = have[0]                                  # reuse the untouched one
+        else:
+            c = new_circuit(self.doc, name)
+        self.circuit_page.c = Circuit(c.name)
+        self.show_circuits(0)
+        self._update_title()
+        return c.name
+
+    def open_circuit_file(self, path=None):
+        """Add the circuits in a .dcircuit file to this document and open the first."""
+        if not self._module_on("circuit"):
+            return []
+        from ..circuit import files as CF
+        if not path:
+            path, _ = QFileDialog.getOpenFileName(self, "Open circuit", self._dir(), CF.FILTER)
+        if not path:
+            return []
+        self._leave_home()
+        self.circuit_page.refresh()
+        names = self.circuit_page.import_file(path)
+        if names:
+            self.recent.add(path)
+            self.show_circuits(0)
+            self._update_title()
+        return names
 
     def _circuit_board_added(self, obj):
         self.stack.setCurrentIndex(0)

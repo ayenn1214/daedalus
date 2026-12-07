@@ -5,6 +5,7 @@
              unless 3d is on too)
   drawing    drawings and DXF / DWG / SVG / HPGL editing
   inventory  DIMS (Daedalus Inventory Management System): parts, stock, projects, vendors, reorder
+  circuit    Circuits: schematic, circuit simulation, PCB layout, Gerbers, simulated Arduino (.dcircuit files)
 
 Without 3d and sim, Daedalus opens a light window (no CAD kernel, no 3D view) that boots in about a second;
 the 3D workspace can still be opened from it later.
@@ -19,16 +20,19 @@ MODULES: dict[str, tuple[str, str]] = {
     "sim": ("Simulation", "FEA, CFD, physics, design studies, topology"),
     "drawing": ("Drawings", "2D drawings from the model; DXF / DWG / SVG / HPGL editing"),
     "inventory": ("Inventory (DIMS)", "Parts, stock, projects, vendors, reorder, shortages"),
+    "circuit": ("Circuits", "Schematic, circuit simulation, PCB layout, Gerbers, simulated Arduino"),
 }
 ALL = frozenset(MODULES)
 ALIASES = {"3D": "3d", "model": "3d", "modelling": "3d", "modeling": "3d", "cad": "3d", "simulation": "sim",
            "fea": "sim", "drawings": "drawing", "2d": "drawing", "dxf": "drawing", "inv": "inventory",
-           "dims": "inventory", "all": "all", "full": "all"}
+           "dims": "inventory", "circuits": "circuit", "electrical": "circuit", "pcb": "circuit",
+           "schematic": "circuit", "electronics": "circuit", "all": "all", "full": "all"}
 SETTINGS_KEY = "modules/enabled"
 
 # ribbon tabs and sidebar islands owned by each module (everything else is shared)
 TABS = {"3d": {"Model", "Features", "Surfaces", "Assembly", "Manufacture", "Icarus"},
-        "sim": {"Simulation"}, "drawing": {"Drawing"}, "inventory": {"Inventory"}}
+        "sim": {"Simulation"}, "drawing": {"Drawing"}, "inventory": {"Inventory"},
+        "circuit": {"Electrical"}}
 ISLANDS = {"3d": {"mates", "cam", "layers"}, "sim": {"physics", "studies"}}
 
 

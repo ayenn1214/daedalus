@@ -166,6 +166,9 @@ def _startup_lite(w, args):
         from .ui.pdf_ui import open_pdf
         open_pdf(args[0], w)
         return
+    if args and args[0].lower().endswith(".dcircuit") and getattr(w, "circuit_page", None) is not None:
+        w.open_circuit(args[0])
+        return
     if not args or w.drawing_page is None:
         return
     from pathlib import Path

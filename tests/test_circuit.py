@@ -409,3 +409,65 @@ def test_model_bom_sends_pcb_with_components():
     names = [row[0]["name"] for row in rows]
     assert any("2N3904" in n or "NPN" in n for n in names)
     assert get_circuit(d, "Driver").parts[1].params.get("dims_id")
+
+
+def test_circuit_files_round_trip(tmp_path):
+    from daedalus.circuit import files as CF
+    from daedalus.circuit.model import circuits, new_circuit
+    d = CF.CircuitDoc()
+    c = new_circuit(d, "Blink")
+    c.add_part("resistor", 0, 0, value="330")
+    from daedalus.circuit.model import put_circuit
+    put_circuit(d, c)
+    assert d.dirty
+    p = d.save(tmp_path / "board")                    # extension added
+    assert p.suffix == ".dcircuit" and not d.dirty and d.title == "board"
+    d2 = CF.CircuitDoc(p)
+    assert [x.name for x in circuits(d2)] == ["Blink"] and len(circuits(d2)[0].parts) == 1
+    got = CF.import_into(d2, p)                       # clash → renamed
+    assert got == ["Blink (2)"] and len(circuits(d2)) == 2
+    with pytest.raises(ValueError):
+        CF.export_from(CF.CircuitDoc(), tmp_path / "none.dcircuit")
+    (tmp_path / "bad.dcircuit").write_text('{"x": 1}')
+    with pytest.raises(ValueError):
+        CF.read(tmp_path / "bad.dcircuit")
+
+
+def test_circuit_module_and_home(qapp, tmp_path):
+    from daedalus import modules as MOD
+    assert MOD.parse("pcb") == {"circuit"} and "circuit" in MOD.ALL and not MOD.needs_3d({"circuit"})
+    assert "Electrical" in MOD.hidden_tabs({"3d"}) and "Electrical" not in MOD.hidden_tabs({"3d", "circuit"})
+    from daedalus.ui.lite_window import LiteWindow
+    w = LiteWindow({"circuit"})
+    assert w.circuit_page is not None and w.circuit_page.lite and w.cdoc is not None
+    labels = [b.text() for b in w.circuit_page.findChildren(__import__("PySide6.QtWidgets", fromlist=["x"]).QPushButton)]
+    assert "Board → 3D model" not in labels and "Gerbers + drill…" in labels
+    from daedalus.circuit.model import circuits
+    assert [c.name for c in circuits(w.cdoc)] == ["Circuit1"]
+    p = tmp_path / "a.dcircuit"
+    w.cdoc.path = p
+    assert w.save_circuits() and p.exists() and "a" in w.windowTitle()
+    assert w.open_circuit(str(p)) and w.cdoc.path == p
+    w.cdoc.dirty = False
+    w.close()
+
+    from daedalus.ui.main_window import MainWindow
+    m = MainWindow()
+    assert m.home.buttons["circuit"].isVisibleTo(m.home) and m.home.buttons["circuit_open"].isVisibleTo(m.home)
+    m._home_action("circuit")
+    assert m.stack.currentIndex() == m.CIRCUIT and [c.name for c in circuits(m.doc)] == ["Circuit1"]
+    m.circuit_page.c.add_part("led_red", 0, 0)
+    m.circuit_page._save()
+    m._home_action("circuit")                          # the first one is used now → a second circuit
+    assert [c.name for c in circuits(m.doc)] == ["Circuit1", "Circuit2"] and m.circuit_page.c.name == "Circuit2"
+    assert m.open_circuit_file(str(p)) == ["Circuit1 (2)"]
+    m.open_path(str(p))
+    assert len(circuits(m.doc)) == 4
+    m.doc.dirty = False
+    m.close()
+    m2 = MainWindow(modules={"3d"})
+    assert not m2.home.buttons["circuit"].isVisibleTo(m2.home)
+    m2.show_circuits()
+    assert m2.stack.currentIndex() != m2.CIRCUIT
+    m2.doc.dirty = False
+    m2.close()
