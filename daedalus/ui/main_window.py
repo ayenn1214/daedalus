@@ -1873,6 +1873,8 @@ class MainWindow(QMainWindow):
         act(h, "Reference library (your handbooks)…", lambda: self.design_data(1))
         act(h, "Splash screen…", lambda: __import__("daedalus.ui.splash", fromlist=["editor"]).editor(self).exec())
         h.addSeparator()
+        act(h, "Remove copies of Daedalus…", lambda: __import__("daedalus.ui.copies_ui", fromlist=["x"])
+            .open_copies(self))
         act(h, "Uninstall Daedalus…", lambda: __import__("daedalus.ui.uninstall_ui", fromlist=["x"])
             .open_uninstall(self))
         h.addSeparator()

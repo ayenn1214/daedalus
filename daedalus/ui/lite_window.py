@@ -133,6 +133,8 @@ class LiteWindow(QMainWindow):
             __import__("PySide6.QtCore", fromlist=["x"]).QUrl.fromLocalFile(
                 str(__import__("daedalus.crash", fromlist=["x"]).crash_dir()))))
         h.addSeparator()
+        act(h, "Remove copies of Daedalus…", lambda: __import__("daedalus.ui.copies_ui", fromlist=["x"])
+            .open_copies(self))
         act(h, "Uninstall Daedalus…", lambda: __import__("daedalus.ui.uninstall_ui", fromlist=["x"])
             .open_uninstall(self))
 

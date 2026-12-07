@@ -732,6 +732,15 @@ To add a feature, write one class in `core/`. It then shows up in the Inspector,
 
 ## Uninstall
 
+**Remove copies of Daedalus…** (Help menu, or `python -m daedalus --remove-copies`, add `--list`, `--yes`,
+`--include-checkouts`, `--include-downloads`, `--all`) finds every copy on the computer:
+- DaedalusSetup installs and unzipped or install.ps1 folders
+- git checkouts and old Strata CAD folders
+- pip packages and downloaded zips / installers
+
+It removes the ones you tick: folders go to the Recycle Bin, installs run their own uninstaller, and shortcuts that
+point into a removed copy are deleted. The copy you're running is only removed when you also choose to uninstall it.
+
 Help ▸ **Uninstall Daedalus…**, or `python -m daedalus --uninstall` (add `--yes`, `--keep-settings`, `--delete-data`).
 
 If you installed with DaedalusSetup, its own uninstaller runs. Otherwise Daedalus removes what it set up:
