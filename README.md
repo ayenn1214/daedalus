@@ -9,7 +9,7 @@ Parametric desktop CAD with an AI modelling copilot.<br>
 Python · Qt (PySide6) · OpenCASCADE (build123d / OCP) · VTK
 </p>
 
-<p align="center"><b>v3.1.5</b> · Windows (also runs on Linux/macOS) · <a href="#version-history">Version history</a></p>
+<p align="center"><b>v3.1.6</b> · Windows (also runs on Linux/macOS) · <a href="#version-history">Version history</a></p>
 
 <p align="center"><img src="docs/screenshot.png" width="860" alt="Daedalus main window"></p>
 
@@ -771,6 +771,7 @@ Daedalus's own. No SolidWorks code, icons, assets or trade dress are used — do
 
 | Version | Highlights |
 |---|---|
+| **3.1.6** | Drawings for all components: a detail drawing per subassembly and distinct part from the assembly (numbered from drawing numbering, parts in their own frame, subassemblies with balloons and their own parts list, QTY per assy, auto sheet size, flat-pattern sheets, one drawing with a sheet each, replace, PDF export); Drawing ribbon All parts, New menu, Objects panel right-click, Icarus component_drawings |
 | **3.1.5** | Circuits module: own startup module (--only circuit) in the light window, no CAD kernel; .dcircuit files (new, open, save, import into / export from a model); Home ▸ New circuit and Open circuit, Circuits filter in Recent; File ▸ New circuit / Circuits… / Open circuit file; Electrical tab hidden when the module is off |
 | **3.1.4** | Circuit maker: schematic capture (55 parts, ERC, BOM, SPICE), simulation (DC op point, transient, AC; diodes, BJTs, MOSFETs, op-amps, regulators), PCB (auto-place, autorouter, DRC, Gerber + Excellon), board as a 3D solid; PCB size optimiser; simulated Arduino Uno/Nano running sketches in the transient sim with Serial monitor; circuit ↔ DIMS (part links, stock check, create missing, project allocation) and 3D (outline from sketch, mounting holes, mount on a face with standoffs, PCB in model BOM) |
 | **3.1.3** | Weld on picked edges: dialog with all 16 AWS A2.4 weld types, presets, live symbol, field guide, edge check (D1.1 minimum fillet); solid fillet beads; groove welds cut the joint prep and fill with bead and crown (show welded / joint prep); contour shapes the bead; intermittent welds per AWS (weld at each end); weld tools follow document units (fractional inches, per-measurement units); DIMS: delete a project, optionally with its parts |
