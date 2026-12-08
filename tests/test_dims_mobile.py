@@ -402,31 +402,33 @@ def test_label_links_projects_and_bins(env, browser):
 def test_bin_lock_mobile(env, browser):
     _shim, dsn, _ids, _pid = env
 
-    def loc(rid):
-        return sql(dsn, "select data from dims_records where collection='locations' and id=%s", rid)[0][0]
+    def rec(coll, rid):
+        return sql(dsn, "select data from dims_records where collection=%s and id=%s", coll, rid)[0][0]
     ctx, page, errors = open_app(browser, env, "ankur")
-    answers = iter(["Cycle count"])
+    answers = iter(["Full"])
     page.on("dialog", lambda d: d.accept(next(answers, "")) if d.type == "prompt" else d.accept())
     page.evaluate("window.__dims.onCode('dims:bin:L1')")
     page.click("button[data-act='binlock:L1']")
     page.wait_for_selector("text=Locked A-1-2")
-    data = loc("L1")
-    assert data["locked"] is True and data["lockNote"] == "Cycle count" and data["lockedBy"]
+    data = rec("locations", "L1")
+    assert data["locked"] is True and data["lockNote"] == "Full" and data["lockedBy"]
     body = page.inner_text("#view")
-    assert "🔒" in body and "Cycle count" in body and "Unlock bin" in body
-    assert page.locator("button[data-act^='binedit'], button[data-act^='bindel'], button[data-act^='binmove'], "
-                        "button[data-act^='binput'], button[data-act^='binrm']").count() == 0
-    assert page.locator("button[data-bincount]").count() >= 1                      # counting still works
-    page.evaluate("window.__dims.onCode('dims:part:bolt')")                       # part in it: no Move
-    page.wait_for_selector("text=Projects using it")
-    assert "Locked" in page.inner_text("#view") and page.locator("button[data-act^='binmove']").count() == 0
-    page.evaluate("window.__dims.onCode('dims:part:plate')")                      # other bins don't offer it
+    assert "🔒" in body and "takes no new parts" in body and "Unlock bin" in body
+    assert page.locator("button[data-act^='binput'], button[data-act^='binscan']").count() == 0   # nothing new in
+    assert page.locator("button[data-act='binedit:L1'], button[data-act='binmove:bolt']").count() == 2
+    page.evaluate("window.__dims.onCode('dims:part:plate')")                      # other parts can't pick it
     page.click("button[data-act='binmove:plate']")
     assert "L1" not in page.eval_on_selector_all("#mv-to option", "os => os.map(o => o.value).join(',')")
     page.click("button[data-act='closesheet']")
+    page.evaluate("window.__dims.onCode('dims:part:bolt')")                       # its own part can leave
+    page.click("button[data-act='binmove:bolt']")
+    page.select_option("#mv-to", "")
+    page.click("button[data-act='binmove-go:bolt']")
+    page.wait_for_selector("text=→ no bin")
+    assert rec("parts", "bolt")["locationId"] is None
     page.evaluate("window.__dims.onCode('dims:bin:L1')")
     page.click("button[data-act='binlock:L1']")                                   # unlock
     page.wait_for_selector("text=Unlocked A-1-2")
-    assert "locked" not in loc("L1") and page.locator("button[data-act='binedit:L1']").count() == 1
+    assert "locked" not in rec("locations", "L1") and page.locator("button[data-act='binput:L1']").count() == 1
     assert not errors, errors
     ctx.close()

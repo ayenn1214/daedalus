@@ -451,50 +451,52 @@ def test_bin_lock(tmp_path, monkeypatch):
                  M.new_part(id="b2", name="1/4-20 x 2 HHCS", type="fastener", size="1/4-20", locationId="B::a"),
                  M.new_part(id="n1", name="NYLOC", type="fastener")]
     st.save()
-    inv.lock_bin("A", True, "Cycle count")
+    inv.lock_bin("A", True, "Full")
     loc = inv.location("A")
-    assert loc["locked"] and loc["lockedBy"] == "Ankur" and loc["lockNote"] == "Cycle count"
+    assert loc["locked"] and loc["lockedBy"] == "Ankur" and loc["lockNote"] == "Full"
     assert inv.locked_bin("A") is loc and inv.locked_bin("B::a") is None
-    with pytest.raises(ValueError, match="locked by Ankur"):
-        inv.assign_bin(["b1"], "B::b")                                          # out of a locked bin
-    with pytest.raises(ValueError):
-        inv.assign_bin(["n1"], "A")                                             # into it
+    # nothing new goes in …
+    with pytest.raises(ValueError, match="takes no new parts"):
+        inv.assign_bin(["n1"], "A")
     with pytest.raises(ValueError):
         inv.assign_bin(["b2", "n1"], "A")                                       # all-or-nothing
     assert inv.part("b2")["locationId"] == "B::a" and inv.part("n1")["locationId"] is None
-    with pytest.raises(ValueError):
-        inv.delete_location("A")
-    assert any(lab.endswith("🔒") for _v, lab in inv.location_options())
     inv.partOrders = [{"id": "o1", "partId": "n1", "status": "Received", "qty": 5}]
     with pytest.raises(ValueError):
         R.bin_order(inv, "o1", "A")
     assert inv.partOrders[0]["status"] == "Received"                            # nothing half-done
-    # part form: the bin field is frozen for a part in a locked bin; locked bins can't be picked
+    # … but what's in it can leave, and the bin can still be edited / deleted
+    inv.assign_bin(["b1"], "B::b")
+    assert inv.part("b1")["locationId"] == "B::b"
+    with pytest.raises(ValueError):
+        inv.assign_bin(["b1"], "A")                                             # and can't come back
+    inv.part("b1")["locationId"] = "A"
+    assert any(lab.endswith("🔒") for _v, lab in inv.location_options())
+    # part form: locked bins can't be picked for a new part; a part already in one can still move out
     d = D.PartDialog(inv, inv.part("b1"))
-    assert not d.loc.isEnabled()
+    assert d.loc.isEnabled()
+    d.loc.setCurrentIndex(d.loc.findData(None))
+    d.validate()
     d2 = D.PartDialog(inv, inv.part("n1"))
     j = d2.loc.findData("A")
     assert not d2.loc.model().item(j).isEnabled()
     d2.loc.setCurrentIndex(j)
     with pytest.raises(ValueError):
         d2.validate()
-    # assign dialogs: parts held in a locked bin can't be ticked / moved; locked bins aren't offered
-    a = AssignToBinDialog(inv, inv.location("B"), section="b")
-    row = next(r for r in range(a.table.rowCount()) if a.table.item(r, 0).data(Qt.UserRole) == "b1")
-    assert not a.table.item(row, 0).flags() & Qt.ItemIsEnabled and "🔒" in a.table.item(row, 3).text()
-    a._toggle(row)
-    assert not a.checked["b1"]
-    f = FastenerBinsDialog(inv)
+    # Assign on the locked bin: what's in it can be unticked, nothing else ticked
+    a = AssignToBinDialog(inv, inv.location("A"))
+    assert "locked" in a.windowTitle()
+    flags = {a.table.item(r, 0).data(Qt.UserRole): bool(a.table.item(r, 0).flags() & Qt.ItemIsEnabled)
+             for r in range(a.table.rowCount())}
+    assert flags == {"b1": True, "b2": False, "n1": False}
+    a._toggle(next(r for r in range(a.table.rowCount()) if a.table.item(r, 0).data(Qt.UserRole) == "n1"))
+    assert not a.checked["n1"]
+    a._toggle(next(r for r in range(a.table.rowCount()) if a.table.item(r, 0).data(Qt.UserRole) == "b1"))
+    assert a.changes() == ([], ["b1"]) and a.apply() == 1 and inv.part("b1")["locationId"] is None
+    f = FastenerBinsDialog(inv)                                                 # locked bins aren't offered
     assert "A" not in [f.bulk.itemData(i) for i in range(f.bulk.count())]
-    r1 = next(r for r in range(f.table.rowCount()) if f.table.item(r, 0).data(Qt.UserRole) == "b1")
-    assert not f.table.cellWidget(r1, 3).isEnabled()
-    # Locations page: Lock / Unlock; Assign, Edit, Delete refuse a locked bin
+    # Locations page: Lock / Unlock; Edit and Delete still work
     page = InventoryPage(st, lite=True)
-    msgs = []
-    monkeypatch.setattr(QMessageBox, "information", lambda *a_, **k: msgs.append(a_[2]))
-    page.assign_to_bin(page.inv.location("A"))
-    page.edit_location(page.inv.location("A"))
-    assert len(msgs) == 2 and all("locked" in m for m in msgs)
     monkeypatch.setattr(QMessageBox, "question", lambda *a_, **k: QMessageBox.Yes)
     page.toggle_bin_lock(page.inv.location("A"))
     assert not page.inv.location("A").get("locked") and "lockedBy" not in page.inv.location("A")
@@ -502,3 +504,5 @@ def test_bin_lock(tmp_path, monkeypatch):
     page.toggle_bin_lock(page.inv.location("B"))
     assert page.inv.location("B")["locked"] and page.inv.location("B")["lockNote"] == "Kitting"
     page.goto("locations")
+    page.delete_location(page.inv.location("B"))
+    assert page.inv.location("B") is None and inv.part("b2")["locationId"] is None

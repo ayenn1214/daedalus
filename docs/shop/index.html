@@ -760,7 +760,7 @@ function binCard(p) {                         // where it lives: the bin, what e
       ${canEdit() ? '<button class="btn small" style="margin-left:auto" data-act="binmove:' + esc(p.id) + '">Put in a bin…</button>' : ''}</div></div>`;
   const others = binParts(id).filter(x => x.id !== p.id);
   return `<h2>Bin</h2><div class="card"><div class="row wrap" style="gap:8px"><span class="bin" style="font-size:15px">${esc(locLabel(p.locationId))}</span>${l.locked ? `<span class="chip" title="${esc(lockWhy(l))}">🔒 Locked</span>` : ''}
-      <span class="grow"></span><button class="btn small" data-go="bin:${esc(id)}">Open bin</button>${canEdit() && !l.locked ? `<button class="btn small" data-act="binmove:${esc(p.id)}">Move…</button>` : ''}</div>
+      <span class="grow"></span><button class="btn small" data-go="bin:${esc(id)}">Open bin</button>${canEdit() ? `<button class="btn small" data-act="binmove:${esc(p.id)}">Move…</button>` : ''}</div>
     <dl class="kv">${binFacts(l, sec)}<dt>Also here</dt><dd>${others.length ? others.slice(0, 5).map(x => `<button class="link q-${quality(x)}" data-go="part:${esc(x.id)}">${esc(x.partNumber || x.name)}</button>`).join(', ') + (others.length > 5 ? ` +${others.length - 5}` : '') : 'Nothing else'}</dd></dl></div>`;
 }
 function binFacts(l, sec) {
@@ -784,7 +784,7 @@ function vEdit(p) {
     <div class="grid2"><div class="field"><label for="e-pn">Part number</label><input id="e-pn" value="${esc(p.partNumber || '')}"></div>
       <div class="field"><label for="e-rev">Revision</label><input id="e-rev" value="${esc(p.revision || '')}"></div></div>
     <div class="field"><label for="e-desc">Description</label><textarea id="e-desc" rows="2">${esc(p.description || '')}</textarea></div>
-    <div class="field"><label for="e-loc">Bin${lockedBin(p.locationId) ? ' 🔒 locked' : ''}</label><select id="e-loc" ${lockedBin(p.locationId) ? 'disabled' : ''}><option value="">No bin</option>${locs.filter(l => !l.locked || String(p.locationId || '').split('::')[0] === l.id).map(l => `<option value="${esc(l.id)}" ${String(p.locationId || '').split('::')[0] === l.id ? 'selected' : ''}>${esc(locLabel(l.id))}</option>`).join('')}</select></div>
+    <div class="field"><label for="e-loc">Bin</label><select id="e-loc"><option value="">No bin</option>${locs.filter(l => !l.locked || String(p.locationId || '').split('::')[0] === l.id).map(l => `<option value="${esc(l.id)}" ${String(p.locationId || '').split('::')[0] === l.id ? 'selected' : ''}>${esc(locLabel(l.id))}</option>`).join('')}</select></div>
     <div class="grid2"><div class="field"><label for="e-rp">Reorder point</label><input id="e-rp" type="number" inputmode="decimal" value="${esc(p.reorderPoint ?? '')}"></div>
       <div class="field"><label for="e-rq">Reorder qty</label><input id="e-rq" type="number" inputmode="decimal" value="${esc(p.reorderQty ?? '')}"></div></div>
     <div class="grid2"><div class="field"><label for="e-cost">Unit cost</label><input id="e-cost" type="number" inputmode="decimal" step="0.01" value="${esc(p.unitCost ?? '')}"></div>
@@ -913,11 +913,10 @@ function vReceive() {
 const binKey = id => String(id || '').split('::')[0];
 const lockedBin = id => { const l = id ? D.locations.get(binKey(id)) : null; return l && l.locked ? l : null; };
 const lockWhy = l => 'Locked' + (l.lockedBy ? ' by ' + l.lockedBy : '') + (l.lockedAt ? ' · ' + new Date(l.lockedAt).toLocaleDateString() : '') + (l.lockNote ? ' — ' + l.lockNote : '');
-function checkMove(p, to) {                   // a locked bin keeps its parts: nothing in or out
-  const from = p.locationId || null; to = to || null; if (from === to) return;
-  const a = lockedBin(from), b = lockedBin(to);
-  if (a) throw new ApiError(`${locLabel(a.id)} is locked — unlock it to move ${p.name} out`);
-  if (b) throw new ApiError(`${locLabel(b.id)} is locked — unlock it to put ${p.name} in`);
+function checkMove(p, to) {                   // a locked bin takes no new parts
+  const from = p.locationId || null; to = to || null; if (from === to || !to) return;
+  const b = lockedBin(to);
+  if (b && binKey(from) !== b.id) throw new ApiError(`${locLabel(b.id)} is locked — it takes no new parts`);
 }
 const inBin = (p, id) => binKey(p.locationId) === id;
 const cmpN = (a, b) => String(a == null ? '' : a).localeCompare(String(b == null ? '' : b), undefined, {numeric: true});
@@ -943,21 +942,21 @@ function vBins() {
 function vBin(id) {
   const l = id ? D.locations.get(id) : null;
   if (id && !l) return '<div class="empty">That bin is gone.</div>';
-  const ps = binParts(id || null), lk = !!(l && l.locked), ed = canEdit() && !lk;
+  const ps = binParts(id || null), lk = !!(l && l.locked), ed = canEdit();
   return `<div class="card"><div class="row"><div class="grow"><h1 style="margin:0">${lk ? '🔒 ' : ''}${l ? esc(locLabel(id)) : 'No bin'}</h1>
       <div class="hint">${ps.length} part${ps.length === 1 ? '' : 's'}</div></div>
       ${l ? `<button class="btn small" data-act="binlabel:${esc(id)}">Bin label</button>` : ''}</div>
-    ${lk ? `<div class="hint" style="margin-top:6px">${esc(lockWhy(l))}. Its parts stay put — counts still work.</div>` : ''}
+    ${lk ? `<div class="hint" style="margin-top:6px">${esc(lockWhy(l))}. It takes no new parts.</div>` : ''}
     ${l ? `<dl class="kv">${binFacts(l)}</dl>` : ''}
-    ${l && canEdit() ? `<div class="row wrap" style="gap:8px;margin-top:8px">${lk ? '' : `<button class="btn small" data-act="binedit:${esc(id)}">Edit bin</button>`}
+    ${l && canEdit() ? `<div class="row wrap" style="gap:8px;margin-top:8px"><button class="btn small" data-act="binedit:${esc(id)}">Edit bin</button>
       <button class="btn small" data-act="binlock:${esc(id)}">${lk ? 'Unlock bin' : '🔒 Lock bin'}</button>
-      ${lk ? '' : `<button class="btn small danger" data-act="bindel:${esc(id)}">Delete bin</button>`}</div>` : ''}
+      <button class="btn small danger" data-act="bindel:${esc(id)}">Delete bin</button></div>` : ''}
     ${canMove() ? '<div class="hint" style="margin-top:6px">Count: enter what is in the bin and tap Count — stock is set to it (logged).</div>' : ''}</div>
   <div class="card">${ps.map(p => `<div class="line"><div class="grow"><button class="link q-${quality(p)}" data-go="part:${esc(p.id)}">${esc(p.name)}</button>
       <div class="hint">${p.partNumber ? esc(p.partNumber) + ' · ' : ''}${!l && p.locationId ? 'bin missing · ' : ''}${fmt(num(p.currentStock))} ${esc(p.unit || 'ea')} on hand${num(p.reorderPoint) ? ' · reorder at ' + fmt(num(p.reorderPoint)) : ''} ${stockChip(p)}</div></div>
       <div></div>${canMove() ? `<div class="acts"><div class="qty"><input id="bc-${esc(p.id)}" type="number" inputmode="decimal" min="0" placeholder="${fmt(num(p.currentStock))}" aria-label="Counted"></div>
-      <button class="btn small" data-bincount="${esc(p.id)}">Count</button>${ed && !lockedBin(p.locationId) ? `<button class="btn small" data-act="binmove:${esc(p.id)}">Move…</button>${l ? `<button class="btn small" data-act="binrm:${esc(p.id)}" aria-label="Take out of this bin">Remove</button>` : ''}` : ''}</div>` : ''}</div>`).join('') || '<div class="empty">Nothing in this bin.</div>'}</div>
-  ${l && ed ? `<div class="row wrap" style="gap:8px"><button class="btn" data-act="binput:${esc(id)}">Put a part in this bin…</button>
+      <button class="btn small" data-bincount="${esc(p.id)}">Count</button>${ed ? `<button class="btn small" data-act="binmove:${esc(p.id)}">Move…</button>${l ? `<button class="btn small" data-act="binrm:${esc(p.id)}" aria-label="Take out of this bin">Remove</button>` : ''}` : ''}</div>` : ''}</div>`).join('') || '<div class="empty">Nothing in this bin.</div>'}</div>
+  ${l && ed && !lk ? `<div class="row wrap" style="gap:8px"><button class="btn" data-act="binput:${esc(id)}">Put a part in this bin…</button>
     <button class="btn" data-act="binscan:${esc(id)}">${ICON.scan.replace('<svg', '<svg style="width:18px;height:18px;vertical-align:-4px"')} Scan parts into it</button></div>` : ''}`;
 }
 function vToBin() {
@@ -1318,7 +1317,7 @@ document.addEventListener('submit', async e => {
     run(f.querySelector('.primary'), async () => {
       const name = g('e-name').trim(); if (!name) throw new ApiError('Enter a name');
       await patchRecord('parts', id, x => {
-        const loc = lockedBin(x.locationId) ? binKey(x.locationId) : g('e-loc'), keepSec = String(x.locationId || '').split('::');
+        const loc = g('e-loc'), keepSec = String(x.locationId || '').split('::');
         checkMove(x, loc ? (keepSec[0] === loc && keepSec[1] ? loc + '::' + keepSec[1] : loc) : null);
         return {...x, name, partNumber: g('e-pn').trim(), revision: g('e-rev').trim(), description: g('e-desc').trim(),
           locationId: loc ? (keepSec[0] === loc && keepSec[1] ? loc + '::' + keepSec[1] : loc) : null,
@@ -1413,17 +1412,16 @@ document.addEventListener('click', e => {
     if (a === 'binlabel') { printBinLabel(arg); return; }
     if (a === 'binprint') { printBinning(); return; }
     if (a === 'binnew') { binFormSheet(null); return; }
-    if (a === 'binedit') { if (lockedBin(arg)) { toast(locLabel(arg) + ' is locked — unlock it first'); return; } binFormSheet(D.locations.get(arg)); return; }
+    if (a === 'binedit') { binFormSheet(D.locations.get(arg)); return; }
     if (a === 'binlock') { const l = D.locations.get(arg); if (!l) return;
-      if (l.locked) { if (!confirm(`Unlock ${locLabel(arg)}? Its parts can then be moved, and the bin edited or deleted.`)) return;
+      if (l.locked) { if (!confirm(`Unlock ${locLabel(arg)}? New parts can then be assigned to it.`)) return;
         run(t, async () => { await patchRecord('locations', arg, x => { const y = {...x}; ['locked', 'lockedBy', 'lockedAt', 'lockNote'].forEach(k => delete y[k]); return y; });
           toast('Unlocked ' + locLabel(arg)); render(); }); return; }
-      const note = prompt(`Lock ${locLabel(arg)}: its parts stay put — nothing moves in or out, and it can't be edited or deleted until unlocked.\n\nReason (optional):`, '');
+      const note = prompt(`Lock ${locLabel(arg)}: no new parts can be assigned to it until it's unlocked. Parts already in it stay.\n\nReason (optional):`, '');
       if (note === null) return;
       run(t, async () => { await patchRecord('locations', arg, x => ({...x, locked: true, lockedBy: profile.name || '', lockedAt: Date.now(), lockNote: note.trim()}));
         toast('Locked ' + locLabel(arg)); render(); }); return; }
     if (a === 'bindel') { const l = D.locations.get(arg), ps = binParts(arg);
-      if (l && l.locked) { toast(locLabel(arg) + ' is locked — unlock it first'); return; }
       if (!confirm(`Delete bin ${locLabel(arg)}?` + (ps.length ? `\n\n${ps.length} part${ps.length === 1 ? '' : 's'} in it will have no bin.` : ''))) return;
       run(t, async () => { for (const p of ps) await patchRecord('parts', p.id, x => ({...x, locationId: null, updatedAt: Date.now()}));
         await deleteRecord('locations', l.id); stack.pop(); toast('Bin deleted'); render(); }); return; }
@@ -1435,7 +1433,7 @@ document.addEventListener('click', e => {
       run(t, async () => { await setBin(p, null); render(); }); return; }
     if (a === 'binput-go') { const p = part(arg), id = putSheet.bin;
       run(t, async () => { await setBin(p, id); closeSheet(); render(); }); return; }
-    if (a === 'binscan') { if (lockedBin(arg)) { toast(locLabel(arg) + ' is locked'); return; } closeSheet(); putInto = arg; startScan().then(() => { const m = document.getElementById('scanmsg'); if (m && putInto) m.textContent = 'Scan a part label to put it in ' + locLabel(arg); }); return; }
+    if (a === 'binscan') { if (lockedBin(arg)) { toast(locLabel(arg) + ' is locked — it takes no new parts'); return; } closeSheet(); putInto = arg; startScan().then(() => { const m = document.getElementById('scanmsg'); if (m && putInto) m.textContent = 'Scan a part label to put it in ' + locLabel(arg); }); return; }
     if (a === 'binput') { putSheet(arg); return; }
     if (a === 'order') { const p = part(arg), b = bestSupplier(p) || suppliers(p)[0], v = b ? b.name : '';
       newPO(v, [poLine(p, Math.max(1, num(p.reorderQty) || 1), v)]); tab = 'buy'; buySeg = 'po'; stack = []; render(); window.scrollTo(0, 0); return; }

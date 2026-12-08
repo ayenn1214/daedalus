@@ -1121,8 +1121,8 @@ class Inventory:
         return sorted(self.locations, key=lambda l: (str(l.get("rack")), int(num(l.get("shelf"))),
                                                      int(num(l.get("binPosition")))))
 
-    # ---- bin lock: a locked bin keeps its parts — nothing moves in or out, it can't be edited or deleted,
-    # until it's unlocked. Stock counts, use and receive still work.
+    # ---- bin lock: a locked bin takes no new parts — nothing can be assigned to it until it's unlocked. Parts
+    # already in it stay (and can still be moved out); counts, use, receive, editing the bin all work.
     def locked_bin(self, loc_id):
         """The locked location loc_id ('id' or 'id::a') is in, else None."""
         base = str(loc_id or "").split("::")[0]
@@ -1130,17 +1130,16 @@ class Inventory:
         return loc if loc is not None and loc.get("locked") else None
 
     def check_bin_change(self, p, new_loc_id):
-        """Raise ValueError when moving part p to new_loc_id would take it out of, or put it into, a locked bin."""
+        """Raise ValueError when part p would be newly assigned to a locked bin."""
         old = p.get("locationId") or None
         new = new_loc_id or None
-        if old == new:
+        if old == new or new is None:
             return
-        for lid, verb in ((old, "out of"), (new, "into")):
-            lk = self.locked_bin(lid)
-            if lk is not None:
-                who = f" by {lk['lockedBy']}" if lk.get("lockedBy") else ""
-                raise ValueError(f"Bin {self.location_label(lk)} is locked{who} — unlock it to move "
-                                 f"{p.get('name') or 'parts'} {verb} it")
+        lk = self.locked_bin(new)
+        if lk is not None and str(old or "").split("::")[0] != lk["id"]:     # a section change inside it is fine
+            who = f" by {lk['lockedBy']}" if lk.get("lockedBy") else ""
+            raise ValueError(f"Bin {self.location_label(lk)} is locked{who} — it takes no new parts. Unlock it to "
+                             f"assign {p.get('name') or 'parts'} to it")
 
     def lock_bin(self, loc_id, locked=True, note: str = "", user: str = "") -> dict:
         loc = self.location(str(loc_id).split("::")[0])
@@ -1198,9 +1197,6 @@ class Inventory:
         return loc["id"]
 
     def delete_location(self, loc_id):
-        lk = self.locked_bin(loc_id)
-        if lk is not None:
-            raise ValueError(f"Bin {self.location_label(lk)} is locked — unlock it to delete it")
         self.locations = [l for l in self.locations if l["id"] != loc_id]
         for p in self.parts:
             if (p.get("locationId") or "").split("::")[0] == loc_id:

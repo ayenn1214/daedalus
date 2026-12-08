@@ -385,18 +385,15 @@ class PartDialog(_Base):
                 self.loc.addItem(lab, lid)
                 i = self.loc.count() - 1
         self.loc.setCurrentIndex(max(0, i))
-        lk = inv.locked_bin(lid)
-        if lk is not None and part is not None:                  # a locked bin keeps its parts
-            self.loc.setEnabled(False)
-            self.loc.setToolTip(f"{inv.location_label(lk)} is locked — unlock it in Locations to move this part")
-        else:
-            mdl = self.loc.model()
-            for j in range(self.loc.count()):
-                if inv.locked_bin(self.loc.itemData(j)) is not None and self.loc.itemData(j) != lid:
-                    it = mdl.item(j)
-                    if it is not None:
-                        it.setEnabled(False)
-                        it.setToolTip("Locked bin")
+        mdl = self.loc.model()                                   # locked bins take no new parts
+        cur_base = str(lid or "").split("::")[0]
+        for j in range(self.loc.count()):
+            lk = inv.locked_bin(self.loc.itemData(j))
+            if lk is not None and lk["id"] != cur_base:
+                it = mdl.item(j)
+                if it is not None:
+                    it.setEnabled(False)
+                    it.setToolTip("Locked bin — it takes no new parts")
         f.addRow("Location", self.loc)
         # projects: which projects use it, and how many per unit
         self.proj_box = QGroupBox("Projects")

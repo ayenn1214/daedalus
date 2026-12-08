@@ -51,7 +51,8 @@ class AssignToBinDialog(QDialog):
     def __init__(self, inv, loc, parent=None, section: str | None = None):
         super().__init__(parent)
         self.inv, self.loc = inv, loc
-        self.setWindowTitle(f"Assign parts — {M.Inventory.location_label(loc)}")
+        self.setWindowTitle(f"Assign parts — {M.Inventory.location_label(loc)}"
+                            + ("  🔒 locked: no new parts" if loc.get("locked") else ""))
         self.resize(820, 600)
         v = QVBoxLayout(self)
         top = QHBoxLayout()
@@ -147,7 +148,8 @@ class AssignToBinDialog(QDialog):
         for r, p in enumerate(rows):
             c = QTableWidgetItem()
             now = p.get("locationId")
-            held = bool(now) and now != t and self.inv.locked_bin(now) is not None    # stuck in another locked bin
+            lk = self.inv.locked_bin(t)                     # a locked bin takes no new parts: only untick
+            held = lk is not None and str(now or "").split("::")[0] != lk["id"] and not self.checked.get(p["id"])
             c.setFlags((Qt.ItemIsUserCheckable | Qt.ItemIsEnabled | Qt.ItemIsSelectable) if not held
                        else Qt.ItemIsSelectable)
             c.setCheckState(Qt.Checked if self.checked.get(p["id"]) else Qt.Unchecked)
@@ -155,10 +157,9 @@ class AssignToBinDialog(QDialog):
             self.table.setItem(r, 0, c)
             self.table.setItem(r, 1, QTableWidgetItem(M.label(p)))
             self.table.setItem(r, 2, QTableWidgetItem(_spec(p)))
-            it = QTableWidgetItem("" if now == t else ((self.inv.location_label_for(now) or "—")
-                                                       + (" 🔒" if held else "")))
+            it = QTableWidgetItem("" if now == t else (self.inv.location_label_for(now) or "—"))
             if held:
-                it.setToolTip("In a locked bin — unlock it to move this part")
+                c.setToolTip("This bin is locked — it takes no new parts")
             elif now and now != t:
                 it.setToolTip("Ticking it moves it here")
             self.table.setItem(r, 3, it)
@@ -291,9 +292,6 @@ class FastenerBinsDialog(QDialog):
                 cb.addItem(self.inv.location_label_for(cur) or "Missing bin", cur)
                 i = cb.count() - 1
             cb.setCurrentIndex(max(0, i))
-            if self.inv.locked_bin(cur) is not None:
-                cb.setEnabled(False)
-                cb.setToolTip("In a locked bin — unlock it in Locations to move this part")
             cb.currentIndexChanged.connect(lambda _i, pid=p["id"], c=cb: self._set(pid, c.currentData()))
             self.table.setCellWidget(r, 3, cb)
         self._summary()
@@ -311,8 +309,7 @@ class FastenerBinsDialog(QDialog):
         val = self.bulk.currentData()
         for r in rows:
             cb = self.table.cellWidget(r, 3)
-            if cb.isEnabled():
-                cb.setCurrentIndex(max(0, cb.findData(val)))
+            cb.setCurrentIndex(max(0, cb.findData(val)))
         self._summary()
 
     def _summary(self):
