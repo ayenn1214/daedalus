@@ -2011,12 +2011,25 @@ class InventoryPage(QWidget):
                                          for c in "abc")
                 else:
                     assigned = ", ".join(p["name"] for p in inv.parts_at(l["id"])) or "Empty"
-                rows.append([(l.get("name") or "—") + ("  (3 sections)" if l.get("sections") else ""), l.get("rack"),
-                             l.get("shelf"), l.get("binPosition"), size, assigned,
-                             _actions(_small("Assign", lambda _=False, ll=l: self.assign_to_bin(ll),
-                                             "Tick the fasteners (or any parts) that live in this bin"),
-                                      _small("Edit", lambda _=False, ll=l: self.edit_location(ll)),
-                                      _small("Delete", lambda _=False, ll=l: self.delete_location(ll), danger=True))])
+                lk = bool(l.get("locked"))
+                why = ("Locked" + (f" by {l['lockedBy']}" if l.get("lockedBy") else "")
+                       + (" on " + __import__("time").strftime("%b %d, %Y", __import__("time").localtime(
+                           l["lockedAt"] / 1000)) if isinstance(l.get("lockedAt"), (int, float)) else "")
+                       + (f" — {l['lockNote']}" if l.get("lockNote") else "") + ". Unlock to change it.") if lk else ""
+                btns = [_small("Unlock" if lk else "Lock", lambda _=False, ll=l: self.toggle_bin_lock(ll),
+                               why or "Lock the bin: its parts stay put — nothing moves in or out and it can't be "
+                                      "edited or deleted until it's unlocked. Counts, use and receive still work."),
+                        _small("Assign", lambda _=False, ll=l: self.assign_to_bin(ll),
+                               "Tick the fasteners (or any parts) that live in this bin"),
+                        _small("Edit", lambda _=False, ll=l: self.edit_location(ll)),
+                        _small("Delete", lambda _=False, ll=l: self.delete_location(ll), danger=True)]
+                for b in btns[1:]:
+                    b.setEnabled(not lk)
+                    if lk:
+                        b.setToolTip(why)
+                rows.append([("🔒 " if lk else "") + (l.get("name") or "—")
+                             + ("  (3 sections)" if l.get("sections") else ""), l.get("rack"),
+                             l.get("shelf"), l.get("binPosition"), size, assigned, _actions(*btns)])
             v.addWidget(self.table(["Name", "Rack", "Shelf", "Bin", "Size", "Assigned Part(s)", ""], rows, 5))
         else:
             v.addWidget(_muted("No bin locations set up yet."))
@@ -2024,6 +2037,9 @@ class InventoryPage(QWidget):
         return w
 
     def edit_location(self, loc):
+        if loc and loc.get("locked"):
+            return QMessageBox.information(self, "Location", f"{M.Inventory.location_label(loc)} is locked — unlock "
+                                           "it to edit it.")
         d = D.LocationDialog(loc, self)
         if d.exec():
             if loc:
@@ -2032,11 +2048,33 @@ class InventoryPage(QWidget):
                 self.inv.locations.append({"id": M.uid(), **d.values()})
             self.commit("Location saved")
 
+    def toggle_bin_lock(self, loc):
+        from PySide6.QtWidgets import QInputDialog
+        lab = M.Inventory.location_label(loc)
+        if loc.get("locked"):
+            if QMessageBox.question(self, "Unlock bin", f"Unlock {lab}?\n\nIts parts can then be moved, and the "
+                                    "bin edited or deleted.") != QMessageBox.Yes:
+                return
+            self.inv.lock_bin(loc["id"], False)
+            return self.commit(f"Unlocked {lab}")
+        note, ok = QInputDialog.getText(self, "Lock bin", f"Lock {lab}: its parts stay put — nothing moves in or out, "
+                                        "and it can't be edited or deleted until unlocked.\n\nReason (optional):")
+        if not ok:
+            return
+        self.inv.lock_bin(loc["id"], True, note.strip())
+        self.commit(f"Locked {lab}")
+
     def assign_to_bin(self, loc):
         from .bin_assign_ui import AssignToBinDialog
+        if loc.get("locked"):
+            return QMessageBox.information(self, "Assign", f"{M.Inventory.location_label(loc)} is locked — unlock it "
+                                           "to change its parts.")
         d = AssignToBinDialog(self.inv, loc, self)
         if d.exec():
-            n = d.apply()
+            try:
+                n = d.apply()
+            except ValueError as e:
+                return QMessageBox.warning(self, "Assign", str(e))
             if n:
                 self.commit(f"{n} part{'s' if n != 1 else ''} assigned — {self.inv.location_label_for(d.target())}")
 
@@ -2046,7 +2084,10 @@ class InventoryPage(QWidget):
             return QMessageBox.information(self, "Assign fasteners", "Add a bin location first.")
         d = FastenerBinsDialog(self.inv, self)
         if d.exec():
-            n = d.apply()
+            try:
+                n = d.apply()
+            except ValueError as e:
+                return QMessageBox.warning(self, "Assign fasteners", str(e))
             if n:
                 self.commit(f"{n} part{'s' if n != 1 else ''} moved to new bins")
 
@@ -2054,7 +2095,10 @@ class InventoryPage(QWidget):
         n = len(self.inv.parts_at(loc["id"]))
         if QMessageBox.question(self, "Delete", f"Delete location “{M.Inventory.location_label(loc)}”?"
                                 + (f" {n} part(s) there will be unassigned." if n else "")) == QMessageBox.Yes:
-            self.inv.delete_location(loc["id"])
+            try:
+                self.inv.delete_location(loc["id"])
+            except ValueError as e:
+                return QMessageBox.warning(self, "Delete", str(e))
             self.commit("Location deleted")
 
     # =============================================================== parts

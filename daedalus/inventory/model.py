@@ -1110,7 +1110,7 @@ class Inventory:
     def location_options(self):
         opts = []
         for loc in self.sorted_locations():
-            base = self.location_label(loc)
+            base = self.location_label(loc) + (" 🔒" if loc.get("locked") else "")
             if loc.get("sections"):
                 opts += [(f"{loc['id']}::{c}", f"{base}.{c}") for c in "abc"]
             else:
@@ -1120,6 +1120,38 @@ class Inventory:
     def sorted_locations(self):
         return sorted(self.locations, key=lambda l: (str(l.get("rack")), int(num(l.get("shelf"))),
                                                      int(num(l.get("binPosition")))))
+
+    # ---- bin lock: a locked bin keeps its parts — nothing moves in or out, it can't be edited or deleted,
+    # until it's unlocked. Stock counts, use and receive still work.
+    def locked_bin(self, loc_id):
+        """The locked location loc_id ('id' or 'id::a') is in, else None."""
+        base = str(loc_id or "").split("::")[0]
+        loc = self.location(base) if base else None
+        return loc if loc is not None and loc.get("locked") else None
+
+    def check_bin_change(self, p, new_loc_id):
+        """Raise ValueError when moving part p to new_loc_id would take it out of, or put it into, a locked bin."""
+        old = p.get("locationId") or None
+        new = new_loc_id or None
+        if old == new:
+            return
+        for lid, verb in ((old, "out of"), (new, "into")):
+            lk = self.locked_bin(lid)
+            if lk is not None:
+                who = f" by {lk['lockedBy']}" if lk.get("lockedBy") else ""
+                raise ValueError(f"Bin {self.location_label(lk)} is locked{who} — unlock it to move "
+                                 f"{p.get('name') or 'parts'} {verb} it")
+
+    def lock_bin(self, loc_id, locked=True, note: str = "", user: str = "") -> dict:
+        loc = self.location(str(loc_id).split("::")[0])
+        if loc is None:
+            raise ValueError(f"No bin location {loc_id}")
+        if locked:
+            loc.update(locked=True, lockedBy=user or self.userName or "", lockedAt=now_ms(), lockNote=note or "")
+        else:
+            for k in ("locked", "lockedBy", "lockedAt", "lockNote"):
+                loc.pop(k, None)
+        return loc
 
     def assign_bin(self, part_ids, loc_id) -> int:
         """Put parts in a bin (loc_id: a location id, 'id::a' for a section, or None/'' for no bin). Returns how
@@ -1137,6 +1169,9 @@ class Inventory:
                 raise ValueError(f"{self.location_label(loc)} has no sections")
         n = 0
         want = set(part_ids)
+        for p in self.parts:
+            if p["id"] in want:
+                self.check_bin_change(p, loc_id)
         for p in self.parts:
             if p["id"] in want and (p.get("locationId") or None) != (loc_id or None):
                 p["locationId"] = loc_id or None
@@ -1163,6 +1198,9 @@ class Inventory:
         return loc["id"]
 
     def delete_location(self, loc_id):
+        lk = self.locked_bin(loc_id)
+        if lk is not None:
+            raise ValueError(f"Bin {self.location_label(lk)} is locked — unlock it to delete it")
         self.locations = [l for l in self.locations if l["id"] != loc_id]
         for p in self.parts:
             if (p.get("locationId") or "").split("::")[0] == loc_id:
@@ -1275,9 +1313,14 @@ class Inventory:
             if rack and shelf and bpos:
                 lid = self.find_or_create_location(rack, shelf, bsize, bpos)
                 if lid and bsec in ("a", "b", "c"):
-                    self.location(lid)["sections"] = True
+                    if not self.location(lid).get("locked"):
+                        self.location(lid)["sections"] = True
                     lid = f"{lid}::{bsec}"
             else:
+                lid = e.get("locationId")
+            try:
+                self.check_bin_change(e, lid)              # a locked bin keeps its parts on import too
+            except ValueError:
                 lid = e.get("locationId")
 
             def n(col, key):

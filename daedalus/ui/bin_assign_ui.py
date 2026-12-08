@@ -146,15 +146,20 @@ class AssignToBinDialog(QDialog):
         t = self.target()
         for r, p in enumerate(rows):
             c = QTableWidgetItem()
-            c.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+            now = p.get("locationId")
+            held = bool(now) and now != t and self.inv.locked_bin(now) is not None    # stuck in another locked bin
+            c.setFlags((Qt.ItemIsUserCheckable | Qt.ItemIsEnabled | Qt.ItemIsSelectable) if not held
+                       else Qt.ItemIsSelectable)
             c.setCheckState(Qt.Checked if self.checked.get(p["id"]) else Qt.Unchecked)
             c.setData(Qt.UserRole, p["id"])
             self.table.setItem(r, 0, c)
             self.table.setItem(r, 1, QTableWidgetItem(M.label(p)))
             self.table.setItem(r, 2, QTableWidgetItem(_spec(p)))
-            now = p.get("locationId")
-            it = QTableWidgetItem("" if now == t else (self.inv.location_label_for(now) or "—"))
-            if now and now != t:
+            it = QTableWidgetItem("" if now == t else ((self.inv.location_label_for(now) or "—")
+                                                       + (" 🔒" if held else "")))
+            if held:
+                it.setToolTip("In a locked bin — unlock it to move this part")
+            elif now and now != t:
                 it.setToolTip("Ticking it moves it here")
             self.table.setItem(r, 3, it)
         self.table.blockSignals(False)
@@ -162,6 +167,8 @@ class AssignToBinDialog(QDialog):
 
     def _toggle(self, r):
         it = self.table.item(r, 0)
+        if not it.flags() & Qt.ItemIsEnabled:
+            return
         it.setCheckState(Qt.Unchecked if it.checkState() == Qt.Checked else Qt.Checked)
 
     def _ticked(self, it):
@@ -201,7 +208,8 @@ class FastenerBinsDialog(QDialog):
         self.inv = inv
         self.setWindowTitle("Assign fasteners to bins")
         self.resize(900, 640)
-        self.opts = [("", "No bin")] + inv.location_options()
+        self.opts = [("", "No bin")] + [(v, lab) for v, lab in inv.location_options()
+                                         if inv.locked_bin(v) is None]                # can't move into a locked bin
         self.new: dict[str, str | None] = {}
         v = QVBoxLayout(self)
         top = QHBoxLayout()
@@ -283,6 +291,9 @@ class FastenerBinsDialog(QDialog):
                 cb.addItem(self.inv.location_label_for(cur) or "Missing bin", cur)
                 i = cb.count() - 1
             cb.setCurrentIndex(max(0, i))
+            if self.inv.locked_bin(cur) is not None:
+                cb.setEnabled(False)
+                cb.setToolTip("In a locked bin — unlock it in Locations to move this part")
             cb.currentIndexChanged.connect(lambda _i, pid=p["id"], c=cb: self._set(pid, c.currentData()))
             self.table.setCellWidget(r, 3, cb)
         self._summary()
@@ -300,7 +311,8 @@ class FastenerBinsDialog(QDialog):
         val = self.bulk.currentData()
         for r in rows:
             cb = self.table.cellWidget(r, 3)
-            cb.setCurrentIndex(max(0, cb.findData(val)))
+            if cb.isEnabled():
+                cb.setCurrentIndex(max(0, cb.findData(val)))
         self._summary()
 
     def _summary(self):

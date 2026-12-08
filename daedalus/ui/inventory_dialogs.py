@@ -385,6 +385,18 @@ class PartDialog(_Base):
                 self.loc.addItem(lab, lid)
                 i = self.loc.count() - 1
         self.loc.setCurrentIndex(max(0, i))
+        lk = inv.locked_bin(lid)
+        if lk is not None and part is not None:                  # a locked bin keeps its parts
+            self.loc.setEnabled(False)
+            self.loc.setToolTip(f"{inv.location_label(lk)} is locked — unlock it in Locations to move this part")
+        else:
+            mdl = self.loc.model()
+            for j in range(self.loc.count()):
+                if inv.locked_bin(self.loc.itemData(j)) is not None and self.loc.itemData(j) != lid:
+                    it = mdl.item(j)
+                    if it is not None:
+                        it.setEnabled(False)
+                        it.setToolTip("Locked bin")
         f.addRow("Location", self.loc)
         # projects: which projects use it, and how many per unit
         self.proj_box = QGroupBox("Projects")
@@ -780,6 +792,7 @@ class PartDialog(_Base):
     def validate(self):
         if not self.name.text().strip():
             raise ValueError("Give the part a name")
+        self.inv.check_bin_change(self.part or {}, self.loc.currentData())
         pids = [cb.currentData() for cb, _q, _r in self.proj_rows if cb.currentData()]
         if len(pids) != len(set(pids)):
             raise ValueError("A project is listed twice — keep one line per project")

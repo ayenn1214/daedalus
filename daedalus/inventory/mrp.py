@@ -909,9 +909,11 @@ def bin_order(inv: Inventory, oid, location_id=None):
         raise ValueError("No such order")
     if o.get("status") not in ("Received", "Binned"):
         raise ValueError("Receive the order first")
+    p = inv.part(o.get("partId"))
+    if p is not None and location_id:
+        inv.check_bin_change(p, location_id)
     o["status"] = "Binned"
     o["binnedDate"] = today()
-    p = inv.part(o.get("partId"))
     if p is not None and location_id:
         p["locationId"] = location_id
         p["updatedAt"] = now_ms()

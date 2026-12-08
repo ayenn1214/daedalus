@@ -999,7 +999,9 @@ class DimsToolExecutor:
     def _apply_fields(self, p, f):
         f = dict(f)
         if "location" in f:
-            p["locationId"] = self._location_id(f.pop("location"))
+            lid = self._location_id(f.pop("location"))
+            self.inv.check_bin_change(p, lid)
+            p["locationId"] = lid
         if "type" in f:
             f["type"] = M.Inventory.norm_type(f["type"])
         if "revision" in f:

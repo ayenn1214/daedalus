@@ -431,3 +431,74 @@ def test_part_form_projects(tmp_path):
     br._save(ed, None)
     nb = next(x for x in page.inv.parts if x["name"] == "NEW BRACKET")
     assert page.inv.allocation(nb, press)["qty"] == 2 and page.inv.in_project(nb, press)
+
+
+def test_bin_lock(tmp_path, monkeypatch):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox
+    QApplication.instance() or QApplication([])
+    from daedalus.inventory import mrp as R
+    from daedalus.ui import inventory_dialogs as D
+    from daedalus.ui.bin_assign_ui import AssignToBinDialog, FastenerBinsDialog
+    from daedalus.ui.inventory_ui import InventoryPage
+    st = InventoryStore(tmp_path / "inv.json")
+    inv = st.inv
+    inv.userName = "Ankur"
+    inv.locations = [{"id": "A", "rack": "A", "shelf": 1, "binPosition": 1, "binSize": "small"},
+                     {"id": "B", "rack": "A", "shelf": 1, "binPosition": 2, "binSize": "small", "sections": True}]
+    inv.parts = [M.new_part(id="b1", name="1/4-20 x 1 HHCS", type="fastener", size="1/4-20", locationId="A"),
+                 M.new_part(id="b2", name="1/4-20 x 2 HHCS", type="fastener", size="1/4-20", locationId="B::a"),
+                 M.new_part(id="n1", name="NYLOC", type="fastener")]
+    st.save()
+    inv.lock_bin("A", True, "Cycle count")
+    loc = inv.location("A")
+    assert loc["locked"] and loc["lockedBy"] == "Ankur" and loc["lockNote"] == "Cycle count"
+    assert inv.locked_bin("A") is loc and inv.locked_bin("B::a") is None
+    with pytest.raises(ValueError, match="locked by Ankur"):
+        inv.assign_bin(["b1"], "B::b")                                          # out of a locked bin
+    with pytest.raises(ValueError):
+        inv.assign_bin(["n1"], "A")                                             # into it
+    with pytest.raises(ValueError):
+        inv.assign_bin(["b2", "n1"], "A")                                       # all-or-nothing
+    assert inv.part("b2")["locationId"] == "B::a" and inv.part("n1")["locationId"] is None
+    with pytest.raises(ValueError):
+        inv.delete_location("A")
+    assert any(lab.endswith("🔒") for _v, lab in inv.location_options())
+    inv.partOrders = [{"id": "o1", "partId": "n1", "status": "Received", "qty": 5}]
+    with pytest.raises(ValueError):
+        R.bin_order(inv, "o1", "A")
+    assert inv.partOrders[0]["status"] == "Received"                            # nothing half-done
+    # part form: the bin field is frozen for a part in a locked bin; locked bins can't be picked
+    d = D.PartDialog(inv, inv.part("b1"))
+    assert not d.loc.isEnabled()
+    d2 = D.PartDialog(inv, inv.part("n1"))
+    j = d2.loc.findData("A")
+    assert not d2.loc.model().item(j).isEnabled()
+    d2.loc.setCurrentIndex(j)
+    with pytest.raises(ValueError):
+        d2.validate()
+    # assign dialogs: parts held in a locked bin can't be ticked / moved; locked bins aren't offered
+    a = AssignToBinDialog(inv, inv.location("B"), section="b")
+    row = next(r for r in range(a.table.rowCount()) if a.table.item(r, 0).data(Qt.UserRole) == "b1")
+    assert not a.table.item(row, 0).flags() & Qt.ItemIsEnabled and "🔒" in a.table.item(row, 3).text()
+    a._toggle(row)
+    assert not a.checked["b1"]
+    f = FastenerBinsDialog(inv)
+    assert "A" not in [f.bulk.itemData(i) for i in range(f.bulk.count())]
+    r1 = next(r for r in range(f.table.rowCount()) if f.table.item(r, 0).data(Qt.UserRole) == "b1")
+    assert not f.table.cellWidget(r1, 3).isEnabled()
+    # Locations page: Lock / Unlock; Assign, Edit, Delete refuse a locked bin
+    page = InventoryPage(st, lite=True)
+    msgs = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *a_, **k: msgs.append(a_[2]))
+    page.assign_to_bin(page.inv.location("A"))
+    page.edit_location(page.inv.location("A"))
+    assert len(msgs) == 2 and all("locked" in m for m in msgs)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a_, **k: QMessageBox.Yes)
+    page.toggle_bin_lock(page.inv.location("A"))
+    assert not page.inv.location("A").get("locked") and "lockedBy" not in page.inv.location("A")
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a_, **k: ("Kitting", True))
+    page.toggle_bin_lock(page.inv.location("B"))
+    assert page.inv.location("B")["locked"] and page.inv.location("B")["lockNote"] == "Kitting"
+    page.goto("locations")
