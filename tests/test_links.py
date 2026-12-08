@@ -542,3 +542,57 @@ def test_tools_menu_lists_integrations(mem):
                 "shipping_ui"):
         __import__(f"daedalus.ui.{mod}")
     assert socket                                   # (imported for the fakes above)
+
+
+def test_label_sheets(tmp_path):
+    from pypdf import PdfReader
+    from daedalus.links import labels as L
+    for name, t in L.SHEET_TEMPLATES.items():                      # every label sits on its page, none overlap
+        W, H = L.PAGES[t["page"]]
+        slots = L.sheet_slots(name)
+        assert len(slots) == t["cols"] * t["rows"] == L.per_sheet(name)
+        x, y, w, h = slots[-1]
+        assert x + w <= W + 0.01 and y + h <= H + 0.01, name
+        assert t["dx"] >= t["w"] - 1e-6 and t["dy"] >= t["h"] - 1e-6, name
+    assert L.per_sheet("Avery 5163") == 10 and L.sheet_slots("Avery 5163")[1][0] == pytest.approx(110.33125, abs=1e-3)
+    assert L.sheet_name("8163") == "Avery 5163" and L.sheet_name("L7173") == "Avery L7173"
+    with pytest.raises(LinkError):
+        L.sheet_template("Avery 99999")
+    assert L.sheet_layout(3, "Avery 5163", start=9) == [[-1] * 8 + [0, 1], [2] + [-1] * 9]
+    assert L.sheet_layout(2, "Avery 5163", copies=6) == [[0] * 6 + [1] * 4, [1, 1] + [-1] * 8]
+    labs = [{"qr": f"dims:part:{i}", "title": f"P-{i:03d} BRACKET", "line2": "Steel", "line3": "Bin A"}
+            for i in range(12)]
+    out = L.print_labels(labs, {"kind": "pdf", "name": "PDF"}, sheet="Avery 5163", start=4,
+                         pdf_path=str(tmp_path / "s.pdf"))
+    r = PdfReader(out)
+    assert len(r.pages) == 2 and round(float(r.pages[0].mediabox.width)) == 612        # Letter, 3 skipped
+    out = L.print_labels(labs[:1], {"kind": "sheet", "template": "Avery L7173", "address": ""},
+                         pdf_path=str(tmp_path / "a4.pdf"))
+    assert round(float(PdfReader(out).pages[0].mediabox.width)) == 595                  # A4 from the printer's sheet
+    img = L.sheet_image(labs[:2], "Avery 5163", start=3)
+    assert img.width() > 0 and img.pixelColor(int(20 / 25.4 * 40), int(20 / 25.4 * 40)).name() != "#ffffff"
+
+
+def test_label_sheet_dialogs(monkeypatch):
+    import os
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from daedalus.links import labels as L
+    from daedalus.ui import labels_ui as U
+    monkeypatch.setattr(L, "printers", lambda: [{"name": "Office", "kind": "sheet", "template": "Avery 5163",
+                                                 "address": "", "width_mm": 101.6, "height_mm": 50.8,
+                                                 "default": True}])
+    d = U.PrintLabelsDialog([U.SAMPLE] * 3)
+    assert d.sheet() == "Avery 5163" and d.start.maximum() == 10 and "1 sheet" in d.sheets.text()
+    d.copies.setValue(4)
+    assert "2 sheets" in d.sheets.text()
+    d.pr.setCurrentIndex(1)                                        # PDF printer → keeps the chosen sheet
+    assert d.sheet() == "Avery 5163"
+    d.layout_.setCurrentIndex(0)
+    assert d.sheet() is None and not d.start.isVisibleTo(d)
+    e = U.PrinterEditor({"kind": "sheet", "template": "Avery L7173", "width_mm": 1, "height_mm": 1})
+    v = e.value()
+    assert v["template"] == "Avery L7173" and v["width_mm"] == pytest.approx(99.1) and "L7173" in v["name"]
+    e.kind.setCurrentIndex(e.kind.findData("zebra"))
+    assert "template" not in e.value()

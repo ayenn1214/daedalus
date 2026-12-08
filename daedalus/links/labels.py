@@ -5,6 +5,8 @@ Printers (Settings ▸ Label printers, kept as a list):
            installed Zebra printer by name (raw, no driver rendering). QR code made by the printer (^BQ).
   driver   Any printer with a Windows driver (Brother QL / TD / PT, DYMO, Zebra with ZDesigner…): the label is drawn
            at the label size and printed through the driver.
+  sheet    Label sheets in an ordinary office printer (Avery 5163 — 10 per Letter sheet, L7173 — 10 per A4, …),
+           or a PDF of those sheets. Start part-way into a used sheet with start= (label 1 = top left, across first).
   pdf      A PDF to print yourself (one label per page at the label size).
 
 A label: QR code + up to three lines. Part labels carry  dims:part:<id>  (DIMS Mobile's scanner opens the part);
@@ -18,7 +20,42 @@ from pathlib import Path
 
 from . import LinkError, json_setting, set_json_setting
 
-KINDS = {"zebra": "Zebra (ZPL)", "driver": "Windows printer (Brother, DYMO, …)", "pdf": "PDF file"}
+KINDS = {"zebra": "Zebra (ZPL)", "driver": "Windows printer (Brother, DYMO, …)",
+         "sheet": "Label sheets on an office printer (Avery 5163, …)", "pdf": "PDF file"}
+
+IN = 25.4
+# Label sheets: page, columns × rows, label w × h, left / top margin to the first label, pitch across / down (mm).
+SHEET_TEMPLATES = {
+    "Avery 5163": dict(desc="2 × 4 in, 10 per sheet (also 8163, 5263, 5963, 15163, 18163)", page="Letter",
+                       cols=2, rows=5, w=4 * IN, h=2 * IN, left=0.15625 * IN, top=0.5 * IN, dx=4.1875 * IN, dy=2 * IN),
+    "Avery L7173": dict(desc="99.1 × 57 mm, 10 per A4 sheet (also J8173)", page="A4",
+                        cols=2, rows=5, w=99.1, h=57.0, left=4.65, top=6.0, dx=101.6, dy=57.0),
+    "Avery 5160": dict(desc="1 × 2-5/8 in, 30 per sheet (also 8160, 5260, 5960)", page="Letter",
+                       cols=3, rows=10, w=2.625 * IN, h=1 * IN, left=0.1875 * IN, top=0.5 * IN, dx=2.75 * IN,
+                       dy=1 * IN),
+    "Avery 5161": dict(desc="1 × 4 in, 20 per sheet (also 8161)", page="Letter",
+                       cols=2, rows=10, w=4 * IN, h=1 * IN, left=0.15625 * IN, top=0.5 * IN, dx=4.1875 * IN,
+                       dy=1 * IN),
+    "Avery 5162": dict(desc="1-1/3 × 4 in, 14 per sheet (also 8162)", page="Letter",
+                       cols=2, rows=7, w=4 * IN, h=4 / 3 * IN, left=0.15625 * IN, top=0.83 * IN, dx=4.1875 * IN,
+                       dy=4 / 3 * IN),
+    "Avery 5164": dict(desc="3-1/3 × 4 in, 6 per sheet (also 8164)", page="Letter",
+                       cols=2, rows=3, w=4 * IN, h=10 / 3 * IN, left=0.15625 * IN, top=0.5 * IN, dx=4.1875 * IN,
+                       dy=10 / 3 * IN),
+    "Avery 5167": dict(desc="1/2 × 1-3/4 in, 80 per sheet (also 8167)", page="Letter",
+                       cols=4, rows=20, w=1.75 * IN, h=0.5 * IN, left=0.28125 * IN, top=0.5 * IN, dx=2.0625 * IN,
+                       dy=0.5 * IN),
+    "Avery L7160": dict(desc="63.5 × 38.1 mm, 21 per A4 sheet", page="A4",
+                        cols=3, rows=7, w=63.5, h=38.1, left=7.2, top=15.1, dx=66.0, dy=38.1),
+    "Avery L7163": dict(desc="99.1 × 38.1 mm, 14 per A4 sheet", page="A4",
+                        cols=2, rows=7, w=99.1, h=38.1, left=4.65, top=15.1, dx=101.6, dy=38.1),
+    "Avery L7165": dict(desc="99.1 × 67.7 mm, 8 per A4 sheet", page="A4",
+                        cols=2, rows=4, w=99.1, h=67.7, left=4.65, top=13.1, dx=101.6, dy=67.7),
+    "Avery L7651": dict(desc="38.1 × 21.2 mm, 65 per A4 sheet", page="A4",
+                        cols=5, rows=13, w=38.1, h=21.2, left=4.7, top=10.7, dx=40.6, dy=21.2),
+}
+DEFAULT_SHEET = "Avery 5163"
+PAGES = {"Letter": (215.9, 279.4), "A4": (210.0, 297.0)}
 SIZES = {"2x1": (50.8, 25.4), "2.25x1.25": (57.15, 31.75), "3x2": (76.2, 50.8), "4x2": (101.6, 50.8),
          "4x6": (101.6, 152.4), "62x29 (Brother DK-11209)": (62.0, 29.0), "62x100 (Brother DK-11202)": (62.0, 100.0),
          "29x90 (Brother DK-11201)": (90.0, 29.0)}
@@ -226,6 +263,132 @@ def print_drawn(labels: list[dict], printer_name: str = "", width_mm=50.8, heigh
         p.end()
 
 
+# ------------------------------------------------------------------ label sheets (office printers)
+def sheet_template(name: str | None) -> dict:
+    t = SHEET_TEMPLATES.get(name or DEFAULT_SHEET)
+    if t is None:
+        low = (name or "").lower().replace("avery", "").strip()
+        t = next((v for k, v in SHEET_TEMPLATES.items() if low and (low in k.lower() or low in v["desc"].lower())),
+                 None)
+        if t is None:
+            raise LinkError(f"No label sheet '{name}' — one of {', '.join(SHEET_TEMPLATES)}")
+    return t
+
+
+def sheet_name(name: str | None) -> str:
+    t = sheet_template(name)
+    return next(k for k, v in SHEET_TEMPLATES.items() if v is t)
+
+
+def per_sheet(name: str | None) -> int:
+    t = sheet_template(name)
+    return t["cols"] * t["rows"]
+
+
+def sheet_slots(name: str | None) -> list[tuple[float, float, float, float]]:
+    """Label rectangles (x, y, w, h) in mm from the page's top-left, in print order: across, then down."""
+    t = sheet_template(name)
+    return [(t["left"] + c * t["dx"], t["top"] + r * t["dy"], t["w"], t["h"])
+            for r in range(t["rows"]) for c in range(t["cols"])]
+
+
+def sheet_layout(n_labels: int, name: str | None, start: int = 1, copies: int = 1) -> list[list[int]]:
+    """Which label goes in which slot, sheet by sheet: [[label index or -1 for skipped/empty, …], …]."""
+    per = per_sheet(name)
+    start = max(1, min(int(start or 1), per))
+    seq = [i for i in range(n_labels) for _ in range(max(1, int(copies)))]
+    pages, cur = [], [-1] * (start - 1)
+    for i in seq:
+        cur.append(i)
+        if len(cur) == per:
+            pages.append(cur)
+            cur = []
+    if cur:
+        pages.append(cur + [-1] * (per - len(cur)))
+    return pages
+
+
+INSET = 1.6      # mm kept clear inside each label (die-cut corners, printer drift)
+
+
+def print_sheet(labels: list[dict], template: str | None = None, printer_name: str = "", pdf_path: str = "",
+                copies: int = 1, start: int = 1, outlines: bool = False) -> int:
+    """Print labels onto label sheets; returns the number of sheets."""
+    from PySide6.QtCore import QMarginsF, QRectF
+    from PySide6.QtGui import QColor, QPageLayout, QPageSize, QPainter, QPen
+    from PySide6.QtPrintSupport import QPrinter, QPrinterInfo
+    t = sheet_template(template)
+    pages = sheet_layout(len(labels), template, start, copies)
+    pr = QPrinter(QPrinter.HighResolution)
+    if pdf_path:
+        pr.setOutputFormat(QPrinter.PdfFormat)
+        pr.setOutputFileName(pdf_path)
+    else:
+        if printer_name and printer_name not in QPrinterInfo.availablePrinterNames():
+            raise LinkError(f"No printer called '{printer_name}' on this PC")
+        if printer_name:
+            pr.setPrinterName(printer_name)
+    page = QPageSize(QPageSize.Letter if t["page"] == "Letter" else QPageSize.A4)
+    pr.setPageLayout(QPageLayout(page, QPageLayout.Portrait, QMarginsF(0, 0, 0, 0), QPageLayout.Millimeter))
+    pr.setFullPage(True)
+    p = QPainter()
+    if not p.begin(pr):
+        raise LinkError("The printer didn't start (is it online?)")
+    try:
+        k = pr.resolution() / IN                                  # device px per mm
+        slots = sheet_slots(template)
+        for n, pg in enumerate(pages):
+            if n:
+                pr.newPage()
+            for (x, y, w, h), li in zip(slots, pg):
+                if outlines:
+                    p.save()
+                    p.setPen(QPen(QColor("#bbbbbb"), max(1.0, 0.2 * k)))
+                    p.drawRoundedRect(QRectF(x * k, y * k, w * k, h * k), 2 * k, 2 * k)
+                    p.restore()
+                if li < 0:
+                    continue
+                p.save()
+                p.translate((x + INSET) * k, (y + INSET) * k)
+                paint(p, labels[li], (w - 2 * INSET) * k, (h - 2 * INSET) * k)
+                p.restore()
+    finally:
+        p.end()
+    return len(pages)
+
+
+def sheet_image(labels: list[dict], template: str | None = None, start: int = 1, dpi: int = 40):
+    """Preview of the first sheet: label outlines, skipped slots greyed."""
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QColor, QImage, QPainter, QPen
+    t = sheet_template(template)
+    W, H = PAGES[t["page"]]
+    k = dpi / IN
+    img = QImage(int(W * k), int(H * k), QImage.Format_RGB32)
+    img.fill(QColor("white"))
+    pg = sheet_layout(max(1, len(labels)), template, start)[0]
+    p = QPainter(img)
+    try:
+        p.setRenderHint(QPainter.Antialiasing)
+        for j, ((x, y, w, h), li) in enumerate(zip(sheet_slots(template), pg)):
+            r = QRectF(x * k, y * k, w * k, h * k)
+            if li >= 0 and labels:
+                p.save()
+                p.translate((x + INSET) * k, (y + INSET) * k)
+                paint(p, labels[li], (w - 2 * INSET) * k, (h - 2 * INSET) * k)
+                p.restore()
+            elif j < start - 1:
+                p.fillRect(r, QColor("#e4e4e4"))             # already used on this sheet
+            p.setPen(QPen(QColor("#9a9a9a"), 1))
+            p.setBrush(QColor(0, 0, 0, 0))
+            p.drawRoundedRect(r, 2 * k, 2 * k)
+        p.setPen(QPen(QColor("#666666"), 1))
+        p.drawRect(QRectF(0, 0, W * k - 1, H * k - 1))
+    finally:
+        p.end()
+    return img
+
+
 # ------------------------------------------------------------------ printers (settings)
 def printers() -> list[dict]:
     v = json_setting("labels/printers", [])
@@ -242,9 +405,22 @@ def default_printer() -> dict | None:
 
 
 def print_labels(labels: list[dict], printer: dict | None = None, copies: int = 1, pdf_path: str = "",
-                 send=send_raw) -> str:
-    """→ what happened, for the status bar."""
+                 send=send_raw, sheet: str | None = None, start: int = 1) -> str:
+    """→ what happened, for the status bar (the PDF's path for PDF output). sheet= prints on label sheets
+    (Avery 5163, …) through a sheet / Windows printer, or as a PDF of sheets."""
     pr = printer or default_printer() or {"kind": "pdf", "name": "PDF"}
+    if sheet or pr.get("kind") == "sheet":
+        tmpl = sheet_name(sheet or pr.get("template"))
+        if not labels:
+            raise LinkError("No labels to print")
+        name = pr.get("address", "") if pr.get("kind") in ("sheet", "driver") else ""
+        if name and not pdf_path:
+            n = print_sheet(labels, tmpl, name, copies=copies, start=start)
+            return f"Printed {len(labels) * max(1, int(copies))} label(s) on {n} {tmpl} sheet(s) — {name}"
+        out = pdf_path or str(Path.home() / "Documents" / "DIMS" / "labels.pdf")
+        Path(out).parent.mkdir(parents=True, exist_ok=True)
+        print_sheet(labels, tmpl, pdf_path=out, copies=copies, start=start)
+        return out
     w, h = float(pr.get("width_mm") or 50.8), float(pr.get("height_mm") or 25.4)
     kind = pr.get("kind", "pdf")
     if not labels:

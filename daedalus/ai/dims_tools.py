@@ -88,10 +88,13 @@ DIMS_TOOLS = [
          "required": ["action"]}},
     {"name": "dims_print_labels",
      "description": "Print QR part labels (or bin labels) on the default label printer (Zebra ZPL, Brother / any "
-                    "driver printer, or a PDF in Documents/DIMS). parts: names / part numbers; bins: true = every "
-                    "bin's label.",
+                    "driver printer, office printer with label sheets, or a PDF in Documents/DIMS). parts: names / "
+                    "part numbers; bins: true = every bin's label. sheet: label sheet for an office printer — "
+                    "'Avery 5163' (2×4 in, 10 per Letter sheet), 'Avery L7173' (10 per A4), 'Avery 5160' (30), "
+                    "5161 (20), 5162 (14), 5164 (6), 5167 (80), L7160 (21), L7163 (14), L7165 (8), L7651 (65); "
+                    "start: first empty label on a part-used sheet (1 = top left, across then down).",
      "input_schema": {"type": "object", "properties": {
-         "parts": {"type": "array", "items": _S}, "bins": _B, "copies": _N}}},
+         "parts": {"type": "array", "items": _S}, "bins": _B, "copies": _N, "sheet": _S, "start": _N}}},
     {"name": "dims_shortages",
      "description": "Cross-project shortages: total demand of every project a part is on vs stock.",
      "input_schema": {"type": "object", "properties": {}}},
@@ -1137,7 +1140,8 @@ class DimsToolExecutor:
             labs = [L.part_label(inv, self.find_part(x)) for x in a.get("parts") or []]
         if not labs:
             raise ValueError("Which parts? (or bins: true)")
-        msg = L.print_labels(labs, copies=int(a.get("copies") or 1))
+        msg = L.print_labels(labs, copies=int(a.get("copies") or 1), sheet=a.get("sheet") or None,
+                             start=int(a.get("start") or 1))
         return _j({"ok": True, "labels": len(labs), "result": msg})
 
     def _dims_project_edit(self, a):

@@ -48,6 +48,11 @@ class PrinterEditor(QDialog):
             s.setSuffix(" mm")
             s.setValue(float(v))
         self.size.currentIndexChanged.connect(self._size)
+        self.sheet = QComboBox()
+        for k, t in L.SHEET_TEMPLATES.items():
+            self.sheet.addItem(f"{k} — {t['desc']}", k)
+        self.sheet.setCurrentIndex(max(0, self.sheet.findData(pr.get("template", L.DEFAULT_SHEET))))
+        self.sheet.currentIndexChanged.connect(self._sheet)
         self.dpi = QComboBox()
         for d in (203, 300, 600):
             self.dpi.addItem(f"{d} dpi", d)
@@ -58,6 +63,7 @@ class PrinterEditor(QDialog):
         f.addRow("Type", self.kind)
         f.addRow("Connection", self.conn)
         f.addRow("Address / printer", self.addr)
+        f.addRow("Label sheet", self.sheet)
         f.addRow("Label size", self.size)
         wh = QHBoxLayout()
         wh.addWidget(self.w)
@@ -72,8 +78,15 @@ class PrinterEditor(QDialog):
             b.clicked.connect(fn)
             row.addWidget(b)
         f.addRow(row)
+        self.form = f
         self.kind.currentIndexChanged.connect(self._kind)
         self._kind()
+
+    def _sheet(self):
+        t = L.SHEET_TEMPLATES.get(self.sheet.currentData())
+        if t:
+            self.w.setValue(t["w"])
+            self.h.setValue(t["h"])
 
     def _size(self):
         v = self.size.currentData()
@@ -86,13 +99,25 @@ class PrinterEditor(QDialog):
         self.conn.setEnabled(k == "zebra")
         self.addr.setEnabled(k != "pdf")
         self.dpi.setEnabled(k == "zebra")
+        sheet = k == "sheet"
+        self.form.setRowVisible(self.sheet, sheet)          # sheets: the template sets the size
+        self.form.setRowVisible(self.size, not sheet)
+        self.form.setRowVisible(self.conn, k == "zebra")
+        self.form.setRowVisible(self.dpi, k == "zebra")
+        if sheet:
+            self.addr.lineEdit().setPlaceholderText("Office printer (empty = PDF of the sheets)")
+            self._sheet()
 
     def value(self) -> dict:
         k = self.kind.currentData()
-        return {"name": self.name.text().strip() or L.KINDS[k], "kind": k,
-                "connection": self.conn.currentData() if k == "zebra" else "windows",
-                "address": self.addr.currentText().strip(), "width_mm": self.w.value(), "height_mm": self.h.value(),
-                "dpi": self.dpi.currentData(), "default": self.default.isChecked()}
+        v = {"name": self.name.text().strip() or (f"Office printer — {self.sheet.currentData()}" if k == "sheet"
+                                                  else L.KINDS[k]), "kind": k,
+             "connection": self.conn.currentData() if k == "zebra" else "windows",
+             "address": self.addr.currentText().strip(), "width_mm": self.w.value(), "height_mm": self.h.value(),
+             "dpi": self.dpi.currentData(), "default": self.default.isChecked()}
+        if k == "sheet":
+            v["template"] = self.sheet.currentData()
+        return v
 
     def test(self):
         try:
@@ -125,8 +150,10 @@ class PrintersDialog(QDialog):
     def fill(self):
         self.list.clear()
         for p in self.items:
+            size = (f"{p.get('template')} ({L.per_sheet(p.get('template'))} per sheet)" if p.get("kind") == "sheet"
+                    else f"{p['width_mm']:g}×{p['height_mm']:g} mm")
             self.list.addItem(f"{'★ ' if p.get('default') else ''}{p['name']} — {L.KINDS.get(p['kind'])} "
-                              f"{p.get('address', '')}  {p['width_mm']:g}×{p['height_mm']:g} mm")
+                              f"{p.get('address', '')}  {size}")
 
     def _save(self, pr, i=None):
         if pr.get("default"):
@@ -181,8 +208,22 @@ class PrintLabelsDialog(QDialog):
             self.pr.setCurrentIndex(ps.index(d))
         self.copies = QSpinBox()
         self.copies.setRange(1, 500)
+        self.layout_ = QComboBox()
+        self.layout_.addItem("One label per page (label size)", None)
+        for k, t in L.SHEET_TEMPLATES.items():
+            self.layout_.addItem(f"{k} — {t['desc']}", k)
+        self.start = QSpinBox()
+        self.start.setRange(1, 10)
+        self.start.setToolTip("First empty label on a part-used sheet: 1 = top left, counting across then down")
+        self.sheets = QLabel()
         f.addRow("Printer", self.pr)
+        f.addRow("Labels", self.layout_)
+        self.srow = QHBoxLayout()
+        self.srow.addWidget(self.start)
+        self.srow.addWidget(self.sheets, 1)
+        f.addRow("Start at label", self.srow)
         f.addRow("Copies of each", self.copies)
+        self.form = f
         v.addLayout(f)
         row = QHBoxLayout()
         b = QPushButton("Printers…")
@@ -194,20 +235,49 @@ class PrintLabelsDialog(QDialog):
             x.clicked.connect(fn)
             row.addWidget(x)
         v.addLayout(row)
-        self.pr.currentIndexChanged.connect(self.show_preview)
+        self.pr.currentIndexChanged.connect(self._printer_changed)
+        for w in (self.layout_, self.start, self.copies):
+            (w.currentIndexChanged if isinstance(w, QComboBox) else w.valueChanged).connect(self.show_preview)
+        self._printer_changed()
+
+    def sheet(self) -> str | None:
+        return self.layout_.currentData()
+
+    def _printer_changed(self):
+        p = self.pr.currentData() or {}
+        k = p.get("kind")
+        self.layout_.blockSignals(True)
+        if k == "sheet":
+            self.layout_.setCurrentIndex(max(1, self.layout_.findData(p.get("template") or L.DEFAULT_SHEET)))
+        elif k != "pdf":
+            self.layout_.setCurrentIndex(0)
+        self.layout_.blockSignals(False)
+        self.form.setRowVisible(self.layout_, k in ("sheet", "pdf", "driver"))
         self.show_preview()
 
-    def show_preview(self):
+    def show_preview(self, *_):
         p = self.pr.currentData() or {}
+        sh = self.sheet()
+        self.form.setRowVisible(self.srow, bool(sh))
+        if sh:
+            per = L.per_sheet(sh)
+            self.start.setMaximum(per)
+            n = len(L.sheet_layout(len(self.labels), sh, self.start.value(), self.copies.value()))
+            self.sheets.setText(f"of {per} — {n} sheet{'s' if n != 1 else ''}")
+            img = L.sheet_image(self.labels, sh, self.start.value(), 48)
+            self.preview.setPixmap(QPixmap.fromImage(img).scaledToHeight(min(420, img.height()),
+                                                                         Qt.SmoothTransformation))
+            return
         img = L.image(self.labels[0], float(p.get("width_mm") or 50.8), float(p.get("height_mm") or 25.4), 150)
         self.preview.setPixmap(QPixmap.fromImage(img).scaledToWidth(min(420, img.width()), Qt.SmoothTransformation))
 
     def go(self):
         try:
-            msg = L.print_labels(self.labels, self.pr.currentData(), self.copies.value())
+            msg = L.print_labels(self.labels, self.pr.currentData(), self.copies.value(), sheet=self.sheet(),
+                                 start=self.start.value() if self.sheet() else 1)
         except (LinkError, OSError) as e:
             return QMessageBox.warning(self, "Labels", str(e))
-        if (self.pr.currentData() or {}).get("kind") == "pdf":
+        if msg.lower().endswith(".pdf"):
             from PySide6.QtCore import QUrl
             from PySide6.QtGui import QDesktopServices
             QDesktopServices.openUrl(QUrl.fromLocalFile(msg))
