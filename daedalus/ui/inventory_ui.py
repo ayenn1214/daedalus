@@ -1992,8 +1992,10 @@ class InventoryPage(QWidget):
         w, v = self._page()
         locs = inv.sorted_locations()
         row = QHBoxLayout()
-        row.addWidget(_muted(f"{len(locs)} bin location{'s' if len(locs) != 1 else ''} · assign parts from their "
-                             "Edit form."), 1)
+        row.addWidget(_muted(f"{len(locs)} bin location{'s' if len(locs) != 1 else ''} · Assign puts parts in a "
+                             "bin; Assign fasteners sets bins for many at once."), 1)
+        row.addWidget(_btn("Assign fasteners to bins…", lambda: self.assign_fasteners(),
+                           "Every fastener with its bin — pick bins row by row, or select rows and set one bin"))
         row.addWidget(_btn("Print binning list…", self.print_binning, "Every bin with its parts and stock — "
                                                                        "print, PDF or Excel, with a column to count"))
         row.addWidget(_btn("Bin labels…", lambda: __import__("daedalus.ui.labels_ui", fromlist=["x"]).print_bins(
@@ -2011,7 +2013,9 @@ class InventoryPage(QWidget):
                     assigned = ", ".join(p["name"] for p in inv.parts_at(l["id"])) or "Empty"
                 rows.append([(l.get("name") or "—") + ("  (3 sections)" if l.get("sections") else ""), l.get("rack"),
                              l.get("shelf"), l.get("binPosition"), size, assigned,
-                             _actions(_small("Edit", lambda _=False, ll=l: self.edit_location(ll)),
+                             _actions(_small("Assign", lambda _=False, ll=l: self.assign_to_bin(ll),
+                                             "Tick the fasteners (or any parts) that live in this bin"),
+                                      _small("Edit", lambda _=False, ll=l: self.edit_location(ll)),
                                       _small("Delete", lambda _=False, ll=l: self.delete_location(ll), danger=True))])
             v.addWidget(self.table(["Name", "Rack", "Shelf", "Bin", "Size", "Assigned Part(s)", ""], rows, 5))
         else:
@@ -2027,6 +2031,24 @@ class InventoryPage(QWidget):
             else:
                 self.inv.locations.append({"id": M.uid(), **d.values()})
             self.commit("Location saved")
+
+    def assign_to_bin(self, loc):
+        from .bin_assign_ui import AssignToBinDialog
+        d = AssignToBinDialog(self.inv, loc, self)
+        if d.exec():
+            n = d.apply()
+            if n:
+                self.commit(f"{n} part{'s' if n != 1 else ''} assigned — {self.inv.location_label_for(d.target())}")
+
+    def assign_fasteners(self):
+        from .bin_assign_ui import FastenerBinsDialog
+        if not self.inv.locations:
+            return QMessageBox.information(self, "Assign fasteners", "Add a bin location first.")
+        d = FastenerBinsDialog(self.inv, self)
+        if d.exec():
+            n = d.apply()
+            if n:
+                self.commit(f"{n} part{'s' if n != 1 else ''} moved to new bins")
 
     def delete_location(self, loc):
         n = len(self.inv.parts_at(loc["id"]))

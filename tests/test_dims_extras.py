@@ -297,3 +297,82 @@ def test_ui(tmp_path, monkeypatch):
     page.toggle_icarus(False)
     assert not page.icarus.isVisible()
     page.close()
+
+
+def test_assign_fasteners_to_bins(tmp_path, monkeypatch):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication, QDialog
+    app = QApplication.instance() or QApplication([])
+    from daedalus.ui.bin_assign_ui import AssignToBinDialog, FastenerBinsDialog
+    from daedalus.ui.inventory_ui import InventoryPage
+    st = InventoryStore(tmp_path / "inv.json")
+    inv = st.inv
+    inv.locations = [{"id": "A", "rack": "A", "shelf": 1, "binPosition": 1, "binSize": "small"},
+                     {"id": "B", "rack": "A", "shelf": 1, "binPosition": 2, "binSize": "small", "sections": True}]
+    inv.parts = [M.new_part(id="b1", name="1/4-20 x 1 HHCS", type="fastener", size="1/4-20", length="1"),
+                 M.new_part(id="b2", name="1/4-20 x 2 HHCS", type="fastener", size="1/4-20", length="2",
+                            locationId="B::a"),
+                 M.new_part(id="n1", name="1/4-20 NYLOC", type="fastener", size="1/4-20", locationId="A"),
+                 M.new_part(id="m1", name="BRACKET", type="manufactured")]
+    st.save()
+    # model
+    assert inv.assign_bin(["b1"], "A") == 1 and inv.part("b1")["locationId"] == "A"
+    with pytest.raises(ValueError):
+        inv.assign_bin(["b1"], "B")                                    # sectioned bin → a section
+    with pytest.raises(ValueError):
+        inv.assign_bin(["b1"], "A::a")
+    with pytest.raises(ValueError):
+        inv.assign_bin(["b1"], "Z")
+    assert inv.assign_bin(["b1"], None) == 1 and inv.part("b1")["locationId"] is None
+    # one bin: tick the fasteners that live there
+    d = AssignToBinDialog(inv, inv.locations[0])
+    names = [d.table.item(r, 1).text() for r in range(d.table.rowCount())]
+    assert "BRACKET" not in " ".join(names) and len(names) == 3                   # fasteners only
+    assert d.table.item(0, 0).checkState() == Qt.Checked and "NYLOC" in d.table.item(0, 1).text()
+    d.q.setText("nyloc")
+    assert d.table.rowCount() == 1
+    d.q.setText("")
+    for r in range(d.table.rowCount()):
+        it = d.table.item(r, 0)
+        pid = it.data(Qt.UserRole)
+        it.setCheckState(Qt.Checked if pid in ("b1", "b2") else Qt.Unchecked)
+    add, rm = d.changes()
+    assert sorted(add) == ["b1", "b2"] and rm == ["n1"] and "1 moved from another bin" in d.note.text()
+    assert d.apply() == 3
+    assert inv.part("b1")["locationId"] == "A" and inv.part("b2")["locationId"] == "A" and not inv.part("n1")["locationId"]
+    d2 = AssignToBinDialog(inv, inv.locations[1], section="c")                  # a section of a sectioned bin
+    assert d2.target() == "B::c"
+    d2.free.setChecked(True)
+    assert {d2.table.item(r, 0).data(Qt.UserRole) for r in range(d2.table.rowCount())} == {"n1"}
+    d2.table.item(0, 0).setCheckState(Qt.Checked)
+    assert d2.apply() == 1 and inv.part("n1")["locationId"] == "B::c"
+    # every fastener with a bin column; bulk-set selected rows
+    f = FastenerBinsDialog(inv)
+    assert f.table.rowCount() == 3 and [f.bulk.itemText(i) for i in range(f.bulk.count())][0] == "No bin"
+    f.table.selectAll()
+    f.bulk.setCurrentIndex(f.bulk.findData("B::b"))
+    f.set_selected()
+    assert "3 changes" in f.note.text()
+    r0 = next(r for r in range(f.table.rowCount()) if f.table.item(r, 0).data(Qt.UserRole) == "b1")
+    f.table.cellWidget(r0, 3).setCurrentIndex(f.table.cellWidget(r0, 3).findData(""))
+    assert f.apply() == 3
+    assert inv.part("b1")["locationId"] is None and inv.part("b2")["locationId"] == "B::b"
+    assert inv.part("m1")["locationId"] is None
+    # the Locations page: Assign / Assign fasteners buttons
+    page = InventoryPage(st, lite=True)
+    page.goto("locations")
+    app.processEvents()
+    seen = []
+    monkeypatch.setattr(AssignToBinDialog, "exec", lambda self: (seen.append(self.target()),
+                                                                 self.checked.__setitem__("b1", True), 1)[-1])
+    page.assign_to_bin(inv.locations[0])
+    assert seen == ["A"] and page.inv.part("b1")["locationId"] == "A"
+    monkeypatch.setattr(FastenerBinsDialog, "exec", lambda self: QDialog.Rejected)
+    page.assign_fasteners()
+
+
+def test_fastener_length_sort():
+    from daedalus.ui.bin_assign_ui import _len_key
+    assert sorted(["2", "1-1/2", "3/4", "1", "5/8"], key=_len_key) == ["5/8", "3/4", "1", "1-1/2", "2"]
+    assert _len_key("25mm") == 25 and _len_key('1.25"') == 1.25 and _len_key("") == 1e9

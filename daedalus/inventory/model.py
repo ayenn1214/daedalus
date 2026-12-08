@@ -1121,6 +1121,29 @@ class Inventory:
         return sorted(self.locations, key=lambda l: (str(l.get("rack")), int(num(l.get("shelf"))),
                                                      int(num(l.get("binPosition")))))
 
+    def assign_bin(self, part_ids, loc_id) -> int:
+        """Put parts in a bin (loc_id: a location id, 'id::a' for a section, or None/'' for no bin). Returns how
+        many changed."""
+        if loc_id:
+            base, _, sec = str(loc_id).partition("::")
+            loc = self.location(base)
+            if loc is None:
+                raise ValueError(f"No bin location {loc_id}")
+            if sec and sec not in ("a", "b", "c"):
+                raise ValueError(f"No section {sec} (a, b or c)")
+            if loc.get("sections") and not sec:
+                raise ValueError(f"{self.location_label(loc)} has sections — pick a, b or c")
+            if sec and not loc.get("sections"):
+                raise ValueError(f"{self.location_label(loc)} has no sections")
+        n = 0
+        want = set(part_ids)
+        for p in self.parts:
+            if p["id"] in want and (p.get("locationId") or None) != (loc_id or None):
+                p["locationId"] = loc_id or None
+                p["updatedAt"] = now_ms()
+                n += 1
+        return n
+
     def parts_at(self, loc_id, section=None):
         if section:
             return [p for p in self.parts if p.get("locationId") == f"{loc_id}::{section}"]
