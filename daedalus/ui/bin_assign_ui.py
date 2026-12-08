@@ -20,17 +20,7 @@ def _spec(p) -> str:
     return " ".join(str(b) for b in bits if b).strip()
 
 
-def _len_key(v) -> float:
-    """'3/4' < '1' < '1-1/2' < '2'; '25mm' and '25' read as numbers; anything else sorts last."""
-    import re
-    t = str(v or "").strip().lower().replace('"', "").replace("in", "").replace("mm", "").strip()
-    m = re.fullmatch(r"(?:(\d+(?:\.\d+)?)[ -])?(\d+)/(\d+)", t)
-    if m:
-        return float(m.group(1) or 0) + int(m.group(2)) / max(1, int(m.group(3)))
-    try:
-        return float(t)
-    except ValueError:
-        return 1e9
+_len_key = M.length_key
 
 
 def _key(p):

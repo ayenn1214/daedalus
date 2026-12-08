@@ -101,10 +101,29 @@ def part_label(inv, p) -> dict:
 
 
 def bin_label(inv, loc) -> dict:
+    """Bin label: the bin, its notes and the name of every part in it (a·/b·/c· for sectioned bins)."""
+    from ..inventory import model as M
     name = inv.location_label(loc) if hasattr(inv, "location_label") else loc.get("name", "")
-    n = sum(1 for p in inv.parts if str(p.get("locationId") or "").split("::")[0] == loc["id"])
+    here = [p for p in inv.parts if str(p.get("locationId") or "").split("::")[0] == loc["id"]
+            and not p.get("discontinued")]
+
+    def key(p):
+        sec = str(p.get("locationId") or "").partition("::")[2]
+        return (sec, (p.get("size") or "~").lower(), M.length_key(p.get("length")), (p.get("name") or "").lower())
+    items = []
+    for p in sorted(here, key=key):
+        sec = str(p.get("locationId") or "").partition("::")[2]
+        items.append((f"{sec}· " if sec else "") + (p.get("name") or p.get("partNumber") or "?"))
     return {"qr": qr_payload("bin", loc["id"]), "title": name, "line2": loc.get("description", "") or "",
-            "line3": f"{n} part{'s' if n != 1 else ''}"}
+            "items": items, "line3": "" if items else "Empty"}
+
+
+def fit_items(items: list[str], max_lines: int) -> list[str]:
+    """As many part names as fit, the rest as '+N more'."""
+    if len(items) <= max_lines:
+        return list(items)
+    keep = max(0, max_lines - 1)
+    return list(items[:keep]) + [f"+{len(items) - keep} more"]
 
 
 # ------------------------------------------------------------------ QR (reportlab's encoder, no extra package)
@@ -149,11 +168,21 @@ def zpl(label: dict, width_mm: float = 50.8, height_mm: float = 25.4, dpi: int =
     lines = [f"^XA^CI28^PW{W}^LL{H}^LH0,0",
              f"^FO{m},{m}^BQN,2,{mag}^FH^FDMA,{_zpl_text(label.get('qr', ''))}^FS"]
     y = m + 2
+    items = list(label.get("items") or [])
+    if items:
+        rows = [("title", h1), ("line2", h2)]
     for key, h in rows:
         if label.get(key):
-            nlines = 2 if key == "title" else 1
+            nlines = 2 if key == "title" and not items else 1
             lines.append(f"^FO{x_txt},{y}^A0N,{h},{h}^FB{tw},{nlines},0,L^FH^FD{_zpl_text(label[key])}^FS")
             y += h * nlines + round(h * 0.25)
+    if items:                                             # part names, one per line, as many as fit
+        hi = max(12, round(H * 0.10))
+        while hi > 12 and (H - m - y) // hi < min(len(items), 6):
+            hi -= 1
+        fit = fit_items(items, max(1, (H - m - y) // hi))
+        lines.append(f"^FO{x_txt},{y}^A0N,{hi},{hi}^FB{tw},{len(fit)},0,L^FH^FD"
+                     + "\\&".join(_zpl_text(t) for t in fit) + "^FS")
     lines.append(f"^PQ{max(1, int(copies))}^XZ")
     return "\n".join(lines)
 
@@ -217,27 +246,52 @@ def paint(painter, label: dict, w_px: float, h_px: float):
     painter.setPen(QColor("black"))
     y = m
     from PySide6.QtGui import QFontMetricsF
-    for key, frac, bold in (("title", 0.20, True), ("line2", 0.13, False), ("line3", 0.13, False)):
+    items = list(label.get("items") or [])
+    rows = ((("title", 0.15, True), ("line2", 0.10, False), ("line3", 0.10, False)) if items else
+            (("title", 0.20, True), ("line2", 0.13, False), ("line3", 0.13, False)))
+    for key, frac, bold in rows:
         if not label.get(key):
             continue
-        lines = 2 if key == "title" else 1
+        lines = 2 if key == "title" and not items else 1      # with a part list: one line each, shrunk to fit
+        wrap = int(Qt.TextWordWrap) if lines > 1 else 0
         box_h = h_px * frac * 1.25 * lines
         f = QFont("Arial")
         f.setBold(bold)
         size = h_px * frac
         while True:                                       # shrink until it fits its lines
             f.setPixelSize(max(6, int(size)))
-            br = QFontMetricsF(f).boundingRect(QRectF(0, 0, tw, 10 * box_h),
-                                               int(Qt.AlignLeft | Qt.TextWordWrap), label[key])
-            if (br.height() <= box_h + 1 and br.width() <= tw + 1) or size <= h_px * 0.07:
+            br = QFontMetricsF(f).boundingRect(QRectF(0, 0, tw, 10 * box_h), int(Qt.AlignLeft) | wrap, label[key])
+            if (br.height() <= box_h + 1 and br.width() <= tw + 1) or size <= h_px * 0.06:
                 break
             size *= 0.92
         painter.setFont(f)
         painter.save()
         painter.setClipRect(QRectF(x, y, tw, box_h))
-        painter.drawText(QRectF(x, y, tw, box_h), int(Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap), label[key])
+        txt = label[key] if wrap else QFontMetricsF(f).elidedText(label[key], Qt.ElideRight, tw)
+        painter.drawText(QRectF(x, y, tw, box_h), int(Qt.AlignLeft | Qt.AlignTop) | wrap, txt)
         painter.restore()
         y += box_h
+    if items:                                             # every part's name: shrink to fit, then '+N more'
+        avail = h_px - m - y
+        f = QFont("Arial")
+        size = h_px * 0.10
+        lo = max(6.0, h_px * 0.055)
+        while True:
+            f.setPixelSize(max(6, int(size)))
+            fm = QFontMetricsF(f)
+            fit_n = max(1, int(avail // fm.lineSpacing()))
+            widest = max(fm.horizontalAdvance(t) for t in items)
+            if (fit_n >= len(items) and widest <= tw) or size <= lo:
+                break
+            size *= 0.92
+        shown = fit_items(items, fit_n)
+        painter.setFont(f)
+        painter.save()
+        painter.setClipRect(QRectF(x, y, tw, avail))
+        for i, t in enumerate(shown):
+            painter.drawText(QRectF(x, y + i * fm.lineSpacing(), tw, fm.lineSpacing()),
+                             int(Qt.AlignLeft | Qt.AlignVCenter), fm.elidedText(t, Qt.ElideRight, tw))
+        painter.restore()
 
 
 def image(label: dict, width_mm=50.8, height_mm=25.4, dpi=300):

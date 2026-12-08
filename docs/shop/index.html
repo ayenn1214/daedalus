@@ -986,8 +986,9 @@ async function qrSvg(text) {
 }
 async function printBinLabel(id) {
   try { const ps = binParts(id);
+    const names = ps.map(p => { const sec = String(p.locationId || '').split('::')[1]; return (sec ? sec + '· ' : '') + p.name; });
     document.getElementById('print').innerHTML = `<div class="label">${await qrSvg(scanLink('dims:bin:' + id))}<div><b>${esc(locLabel(id))}</b>
-      <span>${esc(ps.slice(0, 2).map(p => p.partNumber || p.name).join(', '))}${ps.length > 2 ? ' +' + (ps.length - 2) : ''}</span></div></div>`;
+      ${names.length ? names.map(n => `<span>${esc(n)}</span>`).join('') : '<span>Empty</span>'}</div></div>`;
     window.print(); } catch (e) { toast(e.message); }
 }
 function printBinning() {

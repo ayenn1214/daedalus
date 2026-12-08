@@ -611,3 +611,28 @@ def test_label_qr_links():
     assert len(L.qr_matrix(L.qr_payload("part", "abcdef123456"))) <= 41                   # still a small QR
     L.set_qr_url("")
     assert L.qr_payload("bin", "L1") == "dims:bin:L1"
+
+
+def test_bin_label_lists_part_names(tmp_path):
+    from daedalus.inventory import model as M
+    from daedalus.links import labels as L
+    inv = M.Inventory()
+    inv.locations = [{"id": "A", "rack": "A", "shelf": 1, "binPosition": 1, "binSize": "small", "description": "1/4-20"},
+                     {"id": "B", "rack": "A", "shelf": 1, "binPosition": 2, "binSize": "small", "sections": True},
+                     {"id": "C", "rack": "A", "shelf": 1, "binPosition": 3, "binSize": "small"}]
+    inv.parts = [M.new_part(name="1/4-20 x 2 HHCS", size="1/4-20", length="2", locationId="A"),
+                 M.new_part(name="1/4-20 x 3/4 HHCS", size="1/4-20", length="3/4", locationId="A"),
+                 M.new_part(name="1/4-20 x 1 HHCS", size="1/4-20", length="1", locationId="A"),
+                 M.new_part(name="OLD BOLT", locationId="A", discontinued=True),
+                 M.new_part(name="WASHER", locationId="B::b"), M.new_part(name="NUT", locationId="B::a")]
+    a = L.bin_label(inv, inv.locations[0])
+    assert a["items"] == ["1/4-20 x 3/4 HHCS", "1/4-20 x 1 HHCS", "1/4-20 x 2 HHCS"] and a["line2"] == "1/4-20" and not a["line3"]
+    assert L.bin_label(inv, inv.locations[1])["items"] == ["a· NUT", "b· WASHER"]
+    assert L.bin_label(inv, inv.locations[2]) == {**L.bin_label(inv, inv.locations[2]), "items": [], "line3": "Empty"}
+    assert L.fit_items(list("abcdef"), 4) == ["a", "b", "c", "+3 more"] and L.fit_items(["a"], 4) == ["a"]
+    z = L.zpl(a)
+    assert "1/4-20 x 1 HHCS\\&1/4-20 x 2 HHCS" in z or "1/4-20 x 3/4 HHCS\\&1/4-20 x 1 HHCS" in z
+    many = dict(a, items=[f"PART {i:02d} WITH A NAME" for i in range(40)])
+    assert "more" in L.zpl(many)
+    img = L.image(many, 101.6, 50.8, 150)                                       # draws, nothing raised
+    assert img.width() > 0

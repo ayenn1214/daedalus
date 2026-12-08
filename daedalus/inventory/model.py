@@ -322,6 +322,18 @@ def generate_bin_serial(rack, shelf, pos) -> str:
     return f"{letter}{shelf}-{int(pos or 1):02d}"
 
 
+def length_key(v) -> float:
+    """Sort fastener lengths by size: '3/4' < '1' < '1-1/2' < '2'; '25mm' reads as 25; blanks last."""
+    t = str(v or "").strip().lower().replace('"', "").replace("in", "").replace("mm", "").strip()
+    m = re.fullmatch(r"(?:(\d+(?:\.\d+)?)[ -])?(\d+)/(\d+)", t)
+    if m:
+        return float(m.group(1) or 0) + int(m.group(2)) / max(1, int(m.group(3)))
+    try:
+        return float(t)
+    except ValueError:
+        return 1e9
+
+
 def new_part(**kw) -> dict:
     p = {"id": uid(), "type": "fastener", "name": "", "partNumber": "", "qbPartNumber": "", "drawingUrl": "",
          "notes": "", "category": "", "headStyle": "", "threadType": "", "threadStandard": "", "size": "",
