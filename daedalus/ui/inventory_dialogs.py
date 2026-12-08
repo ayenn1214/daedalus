@@ -386,6 +386,35 @@ class PartDialog(_Base):
                 i = self.loc.count() - 1
         self.loc.setCurrentIndex(max(0, i))
         f.addRow("Location", self.loc)
+        # projects: which projects use it, and how many per unit
+        self.proj_box = QGroupBox("Projects")
+        self.proj_box.setToolTip("Projects this part goes on, with the quantity per unit of the project")
+        pv = QVBoxLayout(self.proj_box)
+        self.proj_rows_w = QWidget()
+        self.proj_grid = QGridLayout(self.proj_rows_w)
+        self.proj_grid.setContentsMargins(0, 0, 0, 0)
+        self.proj_grid.setColumnStretch(0, 1)
+        pv.addWidget(self.proj_rows_w)
+        self.proj_rows: list = []
+        active = {pr["id"] for pr in inv.active_projects()}
+        self._proj_hidden = [dict(a) for a in M.Inventory.allocations(p) if a.get("projectId") not in active]
+        self._proj_old = {a.get("projectId"): dict(a) for a in M.Inventory.allocations(p)}
+        for a in M.Inventory.allocations(p):
+            if a.get("projectId") in active:
+                self.add_project_row(a.get("projectId"), a.get("qty", 1))
+        prow = QHBoxLayout()
+        self.proj_add = QPushButton("+ Add to project")
+        self.proj_add.clicked.connect(lambda: self.add_project_row())
+        self.proj_add.setEnabled(bool(active))
+        prow.addWidget(self.proj_add)
+        self.proj_note = QLabel("" if active else "No active projects yet.")
+        self.proj_note.setObjectName("muted")
+        if self._proj_hidden:
+            self.proj_note.setText(f"Also on {len(self._proj_hidden)} archived project"
+                                   f"{'s' if len(self._proj_hidden) != 1 else ''} (kept).")
+        prow.addWidget(self.proj_note, 1)
+        pv.addLayout(prow)
+        f.addRow(self.proj_box)
         # suppliers
         sup_box = QGroupBox("Suppliers")
         sg = QGridLayout(sup_box)
@@ -698,9 +727,62 @@ class PartDialog(_Base):
             self.deleted = True
             self.accept()
 
+    def add_project_row(self, pid=None, qty=1):
+        cb = QComboBox()
+        for pr in self.inv.active_projects():
+            cb.addItem(pr["name"], pr["id"])
+        taken = {c.currentData() for c, _q, _b in self.proj_rows}
+        if pid:
+            cb.setCurrentIndex(max(0, cb.findData(pid)))
+        else:                                                       # the first project not already listed
+            free = next((i for i in range(cb.count()) if cb.itemData(i) not in taken), 0)
+            cb.setCurrentIndex(free)
+        q = QDoubleSpinBox()
+        q.setRange(0, 1_000_000)
+        q.setDecimals(2)
+        q.setValue(M.num(qty) if qty not in (None, "") else 1)
+        q.setPrefix("× ")
+        q.setToolTip("Quantity per unit of the project")
+        rm = QPushButton("✕")
+        rm.setFixedWidth(28)
+        rm.setToolTip("Take it off this project")
+        row = (cb, q, rm)
+        rm.clicked.connect(lambda: self.remove_project_row(row))
+        r = len(self.proj_rows)
+        self.proj_grid.addWidget(cb, r, 0)
+        self.proj_grid.addWidget(q, r, 1)
+        self.proj_grid.addWidget(rm, r, 2)
+        self.proj_rows.append(row)
+        return row
+
+    def remove_project_row(self, row):
+        for w in row:
+            self.proj_grid.removeWidget(w)
+            w.deleteLater()
+        self.proj_rows.remove(row)
+        rows = list(self.proj_rows)                                  # re-pack the grid
+        for r, (cb, q, rm) in enumerate(rows):
+            self.proj_grid.addWidget(cb, r, 0)
+            self.proj_grid.addWidget(q, r, 1)
+            self.proj_grid.addWidget(rm, r, 2)
+
+    def project_allocations(self) -> list[dict]:
+        out, seen = [], set()
+        for cb, q, _rm in self.proj_rows:
+            pid = cb.currentData()
+            if not pid or pid in seen:
+                continue
+            seen.add(pid)
+            v = round(q.value(), 2)
+            out.append({**self._proj_old.get(pid, {}), "projectId": pid, "qty": int(v) if v.is_integer() else v})
+        return out + [a for a in self._proj_hidden if a.get("projectId") not in seen]
+
     def validate(self):
         if not self.name.text().strip():
             raise ValueError("Give the part a name")
+        pids = [cb.currentData() for cb, _q, _r in self.proj_rows if cb.currentData()]
+        if len(pids) != len(set(pids)):
+            raise ValueError("A project is listed twice — keep one line per project")
         return True
 
     def values(self) -> dict:
@@ -723,7 +805,7 @@ class PartDialog(_Base):
                "unitCostCurrency": self.cost_cur.currentText(), "locationId": self.loc.currentData(),
                "suppliers": sups, "updatedAt": M.now_ms(), "cadFile": M.portable_path(self.cad.text()),
                "imageFile": M.portable_path(self.img.text()), "discontinued": self.disc_box.isChecked(),
-               "description": self.desc.text().strip()}
+               "description": self.desc.text().strip(), "projectAllocations": self.project_allocations()}
         if self.disc_box.isChecked():
             out.update(replacementId=self.repl.currentData(), discontinuedNote=self.disc_note.text().strip(),
                        discontinuedDate=(self.part or {}).get("discontinuedDate") or M.today())

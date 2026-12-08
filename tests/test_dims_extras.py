@@ -376,3 +376,58 @@ def test_fastener_length_sort():
     from daedalus.ui.bin_assign_ui import _len_key
     assert sorted(["2", "1-1/2", "3/4", "1", "5/8"], key=_len_key) == ["5/8", "3/4", "1", "1-1/2", "2"]
     assert _len_key("25mm") == 25 and _len_key('1.25"') == 1.25 and _len_key("") == 1e9
+
+
+def test_part_form_projects(tmp_path):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from daedalus.ui import inventory_dialogs as D
+    from daedalus.ui.inventory_ui import InventoryPage
+    st = InventoryStore(tmp_path / "inv.json")
+    inv = st.inv
+    cart = inv.find_or_create_project("Cart")
+    press = inv.find_or_create_project("Frame Press")
+    old = inv.find_or_create_project("Old Jig")
+    next(p for p in inv.projects if p["id"] == old)["archived"] = True
+    st.save()
+    # new part: no projects yet → add two
+    d = D.PartDialog(inv, None)
+    assert d.proj_rows == [] and d.proj_add.isEnabled()
+    a = d.add_project_row()
+    b = d.add_project_row()
+    assert {a[0].currentData(), b[0].currentData()} == {cart, press}          # second row picks a free project
+    a[1].setValue(4)
+    b[1].setValue(0.5)
+    d.name.setText("1/4-20 x 1 HHCS")
+    d.validate()
+    al = d.values()["projectAllocations"]
+    assert {(x["projectId"], x["qty"]) for x in al} == {(cart, 4), (press, 0.5)}
+    b[0].setCurrentIndex(b[0].findData(cart))                                   # same project twice → refused
+    with pytest.raises(ValueError):
+        d.validate()
+    d.remove_project_row(b)
+    assert len(d.proj_rows) == 1 and d.values()["projectAllocations"] == [{"projectId": cart, "qty": 4}]
+    # existing part: rows filled, archived-project allocations kept, removing takes it off
+    p = M.new_part(name="PLATE", type="manufactured",
+                   projectAllocations=[{"projectId": cart, "qty": 2, "note": "x"}, {"projectId": old, "qty": 1}])
+    inv.parts.append(p)
+    e = D.PartDialog(inv, p)
+    assert len(e.proj_rows) == 1 and e.proj_rows[0][1].value() == 2 and "archived project" in e.proj_note.text()
+    e.proj_rows[0][1].setValue(3)
+    assert e.values()["projectAllocations"] == [{"projectId": cart, "qty": 3, "note": "x"}, {"projectId": old, "qty": 1}]
+    e.remove_project_row(e.proj_rows[0])
+    assert e.values()["projectAllocations"] == [{"projectId": old, "qty": 1}]
+    # the Part Profile's new-part editor: adding while the list shows a project starts on it; Add Part saves it
+    page = InventoryPage(st, lite=True)
+    page.parts_filter["project"] = press
+    page.goto("parts")
+    page.add_part_inline()
+    br = page._browser
+    ed = br.editor
+    assert [(cb.currentData(), q.value()) for cb, q, _ in ed.proj_rows] == [(press, 1)]
+    ed.name.setText("NEW BRACKET")
+    ed.proj_rows[0][1].setValue(2)
+    br._save(ed, None)
+    nb = next(x for x in page.inv.parts if x["name"] == "NEW BRACKET")
+    assert page.inv.allocation(nb, press)["qty"] == 2 and page.inv.in_project(nb, press)

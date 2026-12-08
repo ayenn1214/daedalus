@@ -2171,6 +2171,10 @@ class InventoryPage(QWidget):
                 self, "Unsaved changes", "Discard your changes to the open part?") != QMessageBox.Yes:
             return
         self.parts_sel = "__new__"
+        preset = dict(preset or {})
+        fp = self.parts_filter.get("project")
+        if fp not in (None, "all", "unassigned") and "projectAllocations" not in preset:
+            preset["projectAllocations"] = [{"projectId": fp, "qty": 1}]     # adding while viewing a project
         self._new_preset = preset or None
         if br is not None:
             br._clean = None
