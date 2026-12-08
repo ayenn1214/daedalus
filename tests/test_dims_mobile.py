@@ -153,7 +153,7 @@ def test_admin_end_to_end(env, browser):
     page.evaluate("window.__dims.onCode('AF-77')")
     page.wait_for_selector("text=Count: set on hand to this")
     assert "1/2-13 HHCS" in page.inner_text("main") and "FRAME WELDMENT" in page.inner_text("main")   # used in
-    assert "(in BOM)" in page.inner_text("main")                                   # on Cart through the weldment
+    assert "inside its BOM" in page.inner_text("main")                             # on Cart through the weldment
     shot(page, "2-part")
     page.fill("#mq", "3")
     page.click("button[data-move='usage']")
@@ -309,5 +309,91 @@ def test_scan_codes_and_labels(env, browser):
     assert page.evaluate("window.__dims.findByCode('nothing').length") == 0
     page.evaluate("window.__dims.onCode('zzz-unknown')")
     assert page.input_value("#q") == "zzz-unknown"
+    assert not errors, errors
+    ctx.close()
+
+
+def test_label_links_projects_and_bins(env, browser):
+    _shim, dsn, _ids, _pid = env
+
+    def rec(coll, rid):
+        r = sql(dsn, "select data, deleted from dims_records where collection=%s and id=%s", coll, rid)
+        return (r[0][0], r[0][1]) if r else (None, None)
+    ctx, page, errors = open_app(browser, env, "ankur")
+    page.on("dialog", lambda d: d.accept())
+    ev = page.evaluate
+    assert ev("window.__dims.codeFrom('https://x.ca/shop/#scan=dims%3Apart%3Abolt')") == "dims:part:bolt"
+    assert ev("window.__dims.codeFrom('dims:bin:L1')") == "dims:bin:L1"
+    assert ev("window.__dims.scanLink('dims:part:bolt')") == ORIGIN + "/#scan=dims%3Apart%3Abolt"
+    # a part label: which projects use it (inside the weldment's BOM: 4 per cart, 2 carts building) and its bin
+    ev("window.__dims.onCode('" + ORIGIN + "/#scan=dims%3Apart%3Abolt')")
+    page.wait_for_selector("text=Projects using it")
+    body = page.inner_text("#view")
+    assert "Cart" in body and "4 per unit" in body and "inside its BOM" in body and "need 8" in body
+    assert "A-1-2" in body and "Open bin" in body and "Rack" in body
+    shot(page, "9-scanned-part")
+    # opened from a phone camera: the label link lands on the bin
+    page.goto(ORIGIN + "/#scan=dims%3Abin%3AL1")
+    page.wait_for_selector("text=Edit bin")
+    assert "1/2-13 HHCS" in page.inner_text("#view") and "#scan" not in page.url
+    # new bin
+    page.click("#hback")
+    page.click("button[data-act='binnew']")
+    page.fill("#b-rack", "B")
+    page.fill("#b-shelf", "2")
+    page.fill("#b-pos", "3")
+    page.select_option("#b-size", "large")
+    page.fill("#b-desc", "Vacuum parts")
+    shot(page, "9-new-bin")
+    page.click("#binform button.primary")
+    page.wait_for_selector("text=Bin added")
+    new_id = ev("window.__dims.state().stack.slice(-1)[0].id")
+    data, deleted = rec("locations", new_id)
+    assert data["rack"] == "B" and data["shelf"] == 2 and data["binPosition"] == 3 and data["binSize"] == "large" and not deleted
+    page.click("#hback")                                                          # the same bin again → refused
+    page.click("button[data-act='binnew']")
+    page.fill("#b-rack", "B")
+    page.fill("#b-shelf", "2")
+    page.fill("#b-pos", "3")
+    page.select_option("#b-size", "large")
+    page.click("#binform button.primary")
+    page.wait_for_selector("text=That bin already exists")
+    page.click("button[data-act='closesheet']")
+    ev(f"window.__dims.onCode('dims:bin:{new_id}')")
+    page.click(f"button[data-act='binedit:{new_id}']")                          # edit: name + sections
+    page.fill("#b-name", "VAC-1")
+    page.check("#b-sec")
+    page.click("#binform button.primary")
+    page.wait_for_selector("text=Bin saved")
+    data, _ = rec("locations", new_id)
+    assert data["name"] == "VAC-1" and data["sections"] is True
+    page.click(f"button[data-act='binput:{new_id}']")                           # put a part in by search
+    page.fill("#bp-q", "vacuum")
+    page.click("button[data-act='binput-go:cup']")
+    page.wait_for_selector("text=VACUUM CUP → VAC-1")
+    assert rec("parts", "cup")[0]["locationId"] == new_id
+    page.click(f"button[data-act='binscan:{new_id}']")                          # scan a label into the bin
+    page.wait_for_timeout(300)
+    ev("window.__dims.onCode('dims:part:plate')")
+    page.wait_for_selector("text=BASE PLATE → VAC-1")
+    assert rec("parts", "plate")[0]["locationId"] == new_id
+    page.click("button[data-act='binmove:cup']")                                 # move to a section
+    page.select_option("#mv-to", f"{new_id}::b")
+    page.click("button[data-act='binmove-go:cup']")
+    page.wait_for_selector("text=VAC-1.b")
+    shot(page, "9-bin")
+    assert rec("parts", "cup")[0]["locationId"] == f"{new_id}::b"
+    page.click("button[data-act='binrm:plate']")                                 # take one out
+    page.wait_for_selector("text=BASE PLATE → no bin")
+    assert rec("parts", "plate")[0]["locationId"] is None
+    page.click(f"button[data-act='bindel:{new_id}']")                           # delete: its parts lose the bin
+    page.wait_for_selector("text=Bin deleted")
+    assert rec("locations", new_id)[1] is True and rec("parts", "cup")[0]["locationId"] is None
+    assert not errors, errors
+    ctx.close()
+    ctx, page, errors = open_app(browser, env, "view")                          # viewers can't change bins
+    page.evaluate("window.__dims.onCode('dims:bin:L1')")
+    page.wait_for_selector("text=Bin label")
+    assert page.locator("button[data-act^='binedit'], button[data-act^='binmove'], button[data-act^='bindel']").count() == 0
     assert not errors, errors
     ctx.close()

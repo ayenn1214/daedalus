@@ -9,7 +9,8 @@ One self-contained page (`index.html`) plus a manifest and an icon. It installs 
 |---|---|
 | **Home** | To reorder / out, open builds, on order and late, unread messages; Scan, Find part, Kits, Receive; due next; latest stock moves; the activity log from the ⋯ menu |
 | **Parts** | Search by name, part number, bin, vendor or vendor part number, plus filters; scan a label or barcode |
-| **Part page** | Stock, reorder point, open-build need, projects (including parts inside a project's BOM), on order, vendors with prices and lead times, BOM and weldment pieces, where used, recent moves, profile changes |
+| **Part page** | Stock, reorder point, **projects using it** (per unit, inside a BOM, what open builds need), **its bin** (rack, shelf, position, size, what else is in it), on order, vendors with prices and lead times, BOM and weldment pieces, where used, recent moves, profile changes |
+| **Bins** | Every bin and what's in it; count a bin; put received orders away. Editors: **New bin**, **Edit bin** (rack, shelf, position, size, name, notes, a/b/c sections), **Delete bin**, put a part in by search or by **scanning its label**, **Move…** or **Remove** a part |
 | **Part actions** | **Use / Receive / Count**; Share in chat; Print label (QR); Edit and Order… for editors |
 | **Build** | Production orders: status, finish-by date, history, top level and kit. Projects: options, top-level tree, weight, approx. budget, production. Kits for any project, sorted by bin, with picks logged as usage |
 | **Buy** | **Reorder**: same rules as the desktop, grouped by vendor, suggested quantities that count what's on order. **On order**: receive by vendor / PO. **PO**: purchase order with your company profile, printed or saved as PDF, parts marked as ordered, PO number advanced |
@@ -41,6 +42,7 @@ Sign in with your DIMS account.
 
 ## Notes
 
-- **Scanning**: uses the camera through the browser's barcode detector, with a fallback for iPhone. Part labels carry a QR code (`dims:part:<id>`). Vendor barcodes are matched against part numbers and vendor part numbers.
+- **Scanning**: uses the camera through the browser's barcode detector, with a fallback for iPhone. Part labels carry a QR code (`dims:part:<id>`), bin labels `dims:bin:<id>`. Vendor barcodes are matched against part numbers and vendor part numbers.
+- **Label links**: set the app's address in Daedalus (Tools ▸ Shop floor ▸ Label printers ▸ *QR codes open*). Label QR codes then become links (`<address>#scan=dims:part:<id>`), so any phone camera opens DIMS Mobile straight on the part or bin. Labels printed from the app are links already.
 - **Purchase orders**: use the company profile set in Daedalus ▸ Dashboard ▸ Company profile (name, address, logo, ship-to, footer, PO numbering).
 - **Desktop only**: drawing reading, CAD and drawing file links, 3D preview, Excel import/export, BOM Workbench and analytics.

@@ -585,6 +585,7 @@ async function newGroup(name, members) {
 // tab: home · parts · build · buy · chat; stack: detail views on top of the tab ({v: 'part', id} …)
 let tab = LS.get('tab', 'home'), stack = [], search = '', pfilter = 'all', share = [], showMfg = LS.get('mfg', false), toastT;
 let buildSeg = 'prod', buySeg = 'reorder', actSeg = 'moves', showClosed = false, po = null, audit = null, binSearch = '';
+let putInto = null;                        // a bin: the next scanned part label is put in it
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 2800); }
 function setBanner(msg, err) { const b = document.getElementById('banner'); b.hidden = !msg; b.textContent = msg; b.classList.toggle('err', !!err); }
@@ -725,11 +726,11 @@ function vPart(p) {
     ${p.description ? `<div class="hint" style="margin-top:6px">${esc(p.description)}</div>` : ''}
     <dl class="kv"><dt>Reorder at</dt><dd>${num(p.reorderPoint) || '—'}${num(p.reorderQty) ? ` · order ${fmt(num(p.reorderQty))}` : ''}</dd>
     ${need ? `<dt>Open builds</dt><dd>need ${fmt(need)}${need > num(p.currentStock) ? ' <span class="chip bad">short</span>' : ''}</dd>` : ''}
-    <dt>Projects</dt><dd>${pids.length ? pids.map(x => `<button class="link q-legendary" data-go="project:${esc(x)}">${esc(projectName(x))}</button>${direct.has(x) ? ` ×${fmt(allocQty(p, x))}` : ' <span class="muted">(in BOM)</span>'}`).join(', ') : '—'}</dd>
     <dt>On order</dt><dd>${onOrder.length ? onOrder.map(o => `${fmt(num(o.qty))}${o.vendorName ? ' from ' + esc(o.vendorName) : ''}${o.poNumber ? ' · PO ' + esc(o.poNumber) : ''}${o.expectedDate ? ' · due ' + esc(o.expectedDate) : ''}`).join('<br>') : 'Nothing open'}</dd>
     ${unitCost(p) ? `<dt>Unit cost</dt><dd>$${money(unitCost(p))} CAD</dd>` : ''}
     ${p.material ? `<dt>Material</dt><dd>${esc(p.material)}</dd>` : ''}${p.finish && (p.finish.process || typeof p.finish === 'string') ? `<dt>Finish</dt><dd>${esc(p.finish.process || p.finish)}${p.finish.color ? ' · ' + esc(p.finish.color) : ''}</dd>` : ''}
     ${num(p.weightLb) ? `<dt>Weight</dt><dd>${fmt(num(p.weightLb))} lb</dd>` : ''}${p.notes ? `<dt>Notes</dt><dd>${esc(p.notes)}</dd>` : ''}</dl></div>
+  ${projectsCard(p, pids, direct)}${binCard(p)}
   ${canMove() ? `<div class="card"><div class="row wrap"><div class="qty"><button data-step="-1" aria-label="Less">−</button>
     <input id="mq" type="number" inputmode="decimal" min="0" value="1" aria-label="Quantity"><button data-step="1" aria-label="More">+</button></div>
     <div class="row" style="margin-left:auto;gap:8px"><button class="btn" data-move="usage">Use</button><button class="btn primary" data-move="receiving">Receive</button></div></div>
@@ -742,6 +743,31 @@ function vPart(p) {
     ${canEdit() ? `<button class="btn" data-go="edit:${esc(p.id)}">Edit</button><button class="btn" data-act="order:${esc(p.id)}">Order…</button>` : ''}</div>
   ${recent.length ? `<h2>Recent moves</h2><div class="card">${recent.map(txLine).join('')}</div>` : ''}
   ${canEdit() ? `<h2>Profile changes</h2><div class="card" id="pupd"><div class="hint">Loading…</div></div>` : ''}`;
+}
+function projectsCard(p, pids, direct) {     // which projects use this part: per unit, open builds
+  const rows = pids.map(pid => { const per = explode(pid, 1, null)[p.id] || (direct.has(pid) ? allocQty(p, pid) : 0);
+    const builds = openProd().filter(o => o.projectId === pid);
+    const need = builds.reduce((a, o) => a + (explode(pid, num(o.qty) || 1, o.config || null)[p.id] || 0), 0);
+    return {pid, per, builds: builds.length, need}; });
+  return `<h2>Projects using it${rows.length ? ' · ' + rows.length : ''}</h2><div class="card">${rows.map(r => `<div class="line"><div class="grow">
+      <button class="link q-legendary" data-go="project:${esc(r.pid)}">${esc(projectName(r.pid))}</button>
+      <div class="hint">${r.per ? fmt(r.per) + ' per unit' : 'qty not set'}${direct.has(r.pid) ? '' : ' · inside its BOM'}${r.builds ? ` · ${r.builds} open build${r.builds === 1 ? '' : 's'} need ${fmt(r.need)}` : ''}</div></div>
+      ${r.need > num(p.currentStock) ? '<span class="chip bad">short</span>' : ''}</div>`).join('') || '<div class="hint">Not on any project.</div>'}</div>`;
+}
+function binCard(p) {                         // where it lives: the bin, what else is in it
+  const id = binKey(p.locationId), l = D.locations.get(id), sec = String(p.locationId || '').split('::')[1];
+  if (!l) return `<h2>Bin</h2><div class="card"><div class="row"><span class="bin none">${p.locationId ? 'Bin missing' : 'No bin'}</span>
+      ${canEdit() ? '<button class="btn small" style="margin-left:auto" data-act="binmove:' + esc(p.id) + '">Put in a bin…</button>' : ''}</div></div>`;
+  const others = binParts(id).filter(x => x.id !== p.id);
+  return `<h2>Bin</h2><div class="card"><div class="row wrap" style="gap:8px"><span class="bin" style="font-size:15px">${esc(locLabel(p.locationId))}</span>
+      <span class="grow"></span><button class="btn small" data-go="bin:${esc(id)}">Open bin</button>${canEdit() ? `<button class="btn small" data-act="binmove:${esc(p.id)}">Move…</button>` : ''}</div>
+    <dl class="kv">${binFacts(l, sec)}<dt>Also here</dt><dd>${others.length ? others.slice(0, 5).map(x => `<button class="link q-${quality(x)}" data-go="part:${esc(x.id)}">${esc(x.partNumber || x.name)}</button>`).join(', ') + (others.length > 5 ? ` +${others.length - 5}` : '') : 'Nothing else'}</dd></dl></div>`;
+}
+function binFacts(l, sec) {
+  return `${l.rack ? `<dt>Rack</dt><dd>${esc(l.rack)}</dd>` : ''}${l.shelf != null && l.shelf !== '' ? `<dt>Shelf</dt><dd>${esc(l.shelf)}</dd>` : ''}
+    ${l.binPosition != null && l.binPosition !== '' ? `<dt>Position</dt><dd>${esc(l.binPosition)}${sec ? ' · section ' + esc(sec) : ''}</dd>` : ''}
+    ${l.binSize ? `<dt>Size</dt><dd>${esc(sizeLabel(l.binSize))}</dd>` : ''}${l.sections ? '<dt>Sections</dt><dd>a · b · c</dd>' : ''}
+    ${l.description ? `<dt>Notes</dt><dd>${esc(l.description)}</dd>` : ''}`;
 }
 function treeHTML(p, mult, depth) {
   return (p.components || []).map(c => { const k = part(c.partId); if (!k) return '';
@@ -899,7 +925,7 @@ function vBins() {
   return `<h1>Bins</h1><div class="search"><input id="bq" type="search" placeholder="Bin, rack or part in it…" value="${esc(binSearch)}" autocomplete="off" aria-label="Search bins">
     <button class="btn" data-act="scan" aria-label="Scan">${ICON.scan.replace('<svg', '<svg style="width:20px;height:20px;vertical-align:-4px"')}</button></div>
   <div class="row wrap" style="gap:8px;margin:6px 0">${toBin().length ? `<button class="btn small primary" data-act="goBuy:bin">Put away ${toBin().length} received</button>` : ''}
-    <button class="btn small" data-act="binprint">Print binning list</button></div>
+    <button class="btn small" data-act="binprint">Print binning list</button>${canEdit() ? '<button class="btn small primary" data-act="binnew">New bin</button>' : ''}</div>
   <div class="list">${locs.map(l => { const ps = binParts(l.id), low = ps.filter(isLow).length;
     return `<button class="item" data-go="bin:${esc(l.id)}"><div class="grow"><div class="row wrap" style="gap:6px"><span class="bin">${esc(locLabel(l.id))}</span>${low ? `<span class="chip warn">${low} low</span>` : ''}</div>
       <div class="hint">${ps.length ? ps.slice(0, 3).map(p => esc(p.partNumber || p.name)).join(', ') + (ps.length > 3 ? ` +${ps.length - 3}` : '') : 'Empty'}</div></div>
@@ -911,14 +937,18 @@ function vBin(id) {
   if (id && !l) return '<div class="empty">That bin is gone.</div>';
   const ps = binParts(id || null);
   return `<div class="card"><div class="row"><div class="grow"><h1 style="margin:0">${l ? esc(locLabel(id)) : 'No bin'}</h1>
-      <div class="hint">${ps.length} part${ps.length === 1 ? '' : 's'}${l && l.binSize ? ' · ' + esc(l.binSize) + ' bin' : ''}</div></div>
+      <div class="hint">${ps.length} part${ps.length === 1 ? '' : 's'}</div></div>
       ${l ? `<button class="btn small" data-act="binlabel:${esc(id)}">Bin label</button>` : ''}</div>
+    ${l ? `<dl class="kv">${binFacts(l)}</dl>` : ''}
+    ${l && canEdit() ? `<div class="row wrap" style="gap:8px;margin-top:8px"><button class="btn small" data-act="binedit:${esc(id)}">Edit bin</button>
+      <button class="btn small danger" data-act="bindel:${esc(id)}">Delete bin</button></div>` : ''}
     ${canMove() ? '<div class="hint" style="margin-top:6px">Count: enter what is in the bin and tap Count — stock is set to it (logged).</div>' : ''}</div>
   <div class="card">${ps.map(p => `<div class="line"><div class="grow"><button class="link q-${quality(p)}" data-go="part:${esc(p.id)}">${esc(p.name)}</button>
       <div class="hint">${p.partNumber ? esc(p.partNumber) + ' · ' : ''}${!l && p.locationId ? 'bin missing · ' : ''}${fmt(num(p.currentStock))} ${esc(p.unit || 'ea')} on hand${num(p.reorderPoint) ? ' · reorder at ' + fmt(num(p.reorderPoint)) : ''} ${stockChip(p)}</div></div>
       <div></div>${canMove() ? `<div class="acts"><div class="qty"><input id="bc-${esc(p.id)}" type="number" inputmode="decimal" min="0" placeholder="${fmt(num(p.currentStock))}" aria-label="Counted"></div>
-      <button class="btn small" data-bincount="${esc(p.id)}">Count</button></div>` : ''}</div>`).join('') || '<div class="empty">Nothing in this bin.</div>'}</div>
-  ${l && canEdit() ? `<button class="btn" data-act="binput:${esc(id)}">Put a part in this bin…</button>` : ''}`;
+      <button class="btn small" data-bincount="${esc(p.id)}">Count</button>${canEdit() ? `<button class="btn small" data-act="binmove:${esc(p.id)}">Move…</button>${l ? `<button class="btn small" data-act="binrm:${esc(p.id)}" aria-label="Take out of this bin">Remove</button>` : ''}` : ''}</div>` : ''}</div>`).join('') || '<div class="empty">Nothing in this bin.</div>'}</div>
+  ${l && canEdit() ? `<div class="row wrap" style="gap:8px"><button class="btn" data-act="binput:${esc(id)}">Put a part in this bin…</button>
+    <button class="btn" data-act="binscan:${esc(id)}">${ICON.scan.replace('<svg', '<svg style="width:18px;height:18px;vertical-align:-4px"')} Scan parts into it</button></div>` : ''}`;
 }
 function vToBin() {
   const rec = toBin(), by = {}, locs = sortedLocs();
@@ -946,7 +976,7 @@ async function qrSvg(text) {
 }
 async function printBinLabel(id) {
   try { const ps = binParts(id);
-    document.getElementById('print').innerHTML = `<div class="label">${await qrSvg('dims:bin:' + id)}<div><b>${esc(locLabel(id))}</b>
+    document.getElementById('print').innerHTML = `<div class="label">${await qrSvg(scanLink('dims:bin:' + id))}<div><b>${esc(locLabel(id))}</b>
       <span>${esc(ps.slice(0, 2).map(p => p.partNumber || p.name).join(', '))}${ps.length > 2 ? ' +' + (ps.length - 2) : ''}</span></div></div>`;
     window.print(); } catch (e) { toast(e.message); }
 }
@@ -957,6 +987,72 @@ function printBinning() {
     <table style="border-collapse:collapse;width:100%;font:10pt Helvetica,Arial">${'<tr>' + ['Bin', 'Part no.', 'Part', 'On hand', 'Counted'].map(h => `<th style="border:1px solid #000;padding:3px 5px;text-align:left">${h}</th>`).join('') + '</tr>'}
     ${rows.map(([b, p]) => `<tr>${[b, p ? p.partNumber || '' : '', p ? p.name : '(empty)', p ? fmt(num(p.currentStock)) + ' ' + (p.unit || 'ea') : '', ''].map(c => `<td style="border:1px solid #000;padding:3px 5px">${esc(c)}</td>`).join('')}</tr>`).join('')}</table>`;
   window.print();
+}
+// bins: add, edit, delete; move parts in and out (editors — the server checks the role)
+const BIN_SIZES = [{id: 'small', label: 'Small bin (3 × 9 × 4.5")', maxPos: 12}, {id: 'large', label: 'Large bin (6 × 9 × 4.5")', maxPos: 6}];
+const sizeLabel = s => (BIN_SIZES.find(b => b.id === s) || {}).label || s || '';
+function binOptions(cur) {                    // every bin (and its a/b/c sections) for a select
+  return sortedLocs().flatMap(l => (l.sections ? ['', 'a', 'b', 'c'] : ['']).map(sec => { const v = sec ? l.id + '::' + sec : l.id;
+    return `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(locLabel(v))}</option>`; })).join('');
+}
+function binFormSheet(l) {
+  const v = l || {rack: '', shelf: '', binPosition: '', binSize: 'small', name: '', description: '', sections: false};
+  sheet(`<form id="binform" data-id="${esc(l ? l.id : '')}" style="display:grid;gap:10px"><h2 style="margin:0">${l ? 'Edit bin' : 'New bin'}</h2>
+    <div class="grid2"><div class="field"><label for="b-rack">Rack</label><input id="b-rack" value="${esc(v.rack || '')}" required autocomplete="off"></div>
+      <div class="field"><label for="b-shelf">Shelf</label><input id="b-shelf" type="number" inputmode="numeric" min="0" value="${esc(v.shelf ?? '')}" required></div></div>
+    <div class="grid2"><div class="field"><label for="b-pos">Bin position</label><input id="b-pos" type="number" inputmode="numeric" min="0" value="${esc(v.binPosition ?? '')}" required></div>
+      <div class="field"><label for="b-size">Size</label><select id="b-size">${BIN_SIZES.map(b => `<option value="${b.id}" ${b.id === v.binSize ? 'selected' : ''}>${esc(b.label)}</option>`).join('')}</select></div></div>
+    <div class="field"><label for="b-name">Name (optional — shown instead of rack · shelf · bin)</label><input id="b-name" value="${esc(v.name || '')}" autocomplete="off"></div>
+    <div class="field"><label for="b-desc">Notes</label><textarea id="b-desc" rows="2">${esc(v.description || '')}</textarea></div>
+    <label class="toggle"><input type="checkbox" id="b-sec" ${v.sections ? 'checked' : ''}> Split into sections a · b · c</label>
+    <div class="row"><button type="button" class="btn" data-act="closesheet">Cancel</button><button class="btn primary" style="margin-left:auto">${l ? 'Save' : 'Add bin'}</button></div>
+    <div class="hint">Saved to the team server — Daedalus shows it right away.</div></form>`);
+}
+function moveSheet(p) {
+  sheet(`<h2 style="margin:0 0 8px">Move ${esc(p.name)}</h2><div class="hint">Now: ${esc(locLabel(p.locationId) || 'no bin')}</div>
+    <div class="field" style="margin:10px 0"><label for="mv-to">Bin</label><select id="mv-to"><option value="">No bin</option>${binOptions(p.locationId || '')}</select></div>
+    <div class="row"><button class="btn" data-act="closesheet">Cancel</button>${canEdit() ? '<button class="btn" data-act="binnew">New bin…</button>' : ''}
+      <button class="btn primary" style="margin-left:auto" data-act="binmove-go:${esc(p.id)}">Move</button></div>`);
+}
+function putSheet(id) {
+  sheet(`<h2 style="margin:0 0 8px">Put a part in ${esc(locLabel(id))}</h2>
+    <input id="bp-q" type="search" placeholder="Part name or number" autocomplete="off" aria-label="Find a part" style="width:100%">
+    <div id="bp-list" class="list" style="margin-top:8px;max-height:50vh;overflow:auto"></div>
+    <div class="row" style="margin-top:8px"><button class="btn" data-act="closesheet">Close</button>
+      <button class="btn" style="margin-left:auto" data-act="binscan:${esc(id)}">Scan a part label</button></div>`);
+  putSheet.bin = id; fillPut(''); setTimeout(() => { const i = document.getElementById('bp-q'); if (i) i.focus(); }, 50);
+}
+function fillPut(q) {
+  const box = document.getElementById('bp-list'); if (!box) return;
+  const w = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const hits = w.length ? [...D.parts.values()].filter(p => !p.discontinued && w.every(x => (label(p) + ' ' + (p.description || '')).toLowerCase().includes(x))).slice(0, 30) : [];
+  box.innerHTML = hits.map(p => `<button class="item" data-act="binput-go:${esc(p.id)}"><div class="grow"><div class="name">${esc(p.name)}</div>
+    <div class="hint">${p.partNumber ? esc(p.partNumber) + ' · ' : ''}${esc(locLabel(p.locationId) || 'no bin')}</div></div></button>`).join('')
+    || `<div class="hint">${w.length ? 'No part matches.' : 'Type to search.'}</div>`;
+}
+async function setBin(p, loc, why) {
+  await patchRecord('parts', p.id, x => ({...x, locationId: loc || null, updatedAt: Date.now()}));
+  toast(`${p.name} → ${loc ? locLabel(loc) : 'no bin'}${why ? ' · ' + why : ''}`);
+}
+async function deleteRecord(coll, id) {        // soft delete with the version check, like Daedalus
+  for (let i = 0; i < 4; i++) {
+    const cur = D[BUCKET[coll]].get(id); if (!cur) return;
+    const res = await api('PATCH', `/rest/v1/dims_records?collection=eq.${q(coll)}&id=eq.${q(id)}&version=eq.${D.ver.get(coll + '/' + id)}`,
+                          {data: cur, deleted: true}, {Prefer: 'return=representation'});
+    if (res && res.length) { take(res); return; }
+    await refetch(coll, id);
+  }
+  throw new ApiError('It keeps changing on another device — try again', 409);
+}
+// a QR label is a link: any phone camera opens DIMS Mobile on that part or bin; the in-app scanner reads it too
+function scanLink(code) { return location.origin + location.pathname + '#scan=' + encodeURIComponent(code); }
+function codeFrom(text) {
+  let s = String(text || '').trim(); try { s = decodeURIComponent(s); } catch (e) {}
+  const m = s.match(/dims:(part|bin):([^&#?\s]+)/i); return m ? `dims:${m[1].toLowerCase()}:${m[2]}` : s;
+}
+function takeHashScan() {                     // opened from a label link: #scan=dims:part:<id>
+  const h = location.hash.match(/scan=([^&]+)/); if (h) { sessionStorage.setItem('dims-scan', codeFrom(h[1])); history.replaceState(null, '', location.pathname + location.search); }
+  const c = sessionStorage.getItem('dims-scan'); return c;
 }
 // purchase orders: the same layout and settings as Daedalus (Dashboard ▸ Company profile)
 const POSET = () => ({companyName: '', address: '', phone: '', email: '', website: '', logo: '', shipTo: '', footer: '', poPrefix: 'PO-', nextPo: 1001, fileTag: '', poTag: 'PO', currency: 'CAD', ...((SET.meta || {}).po || {})});
@@ -1092,7 +1188,8 @@ async function fillPartUpdates(id) {
 }
 async function start() {
   render();
-  try { await loadAll(); render(); clearInterval(pollT); pollT = setInterval(poll, 10000); }
+  try { await loadAll(); render(); clearInterval(pollT); pollT = setInterval(poll, 10000);
+    const sc = takeHashScan(); if (sc) { sessionStorage.removeItem('dims-scan'); onCode(sc); } }
   catch (e) { if (e.code === 401) { render.err = e.message; SES = null; LS.del('session'); } else setBanner(e.message, true); D = D || null; render(); }
 }
 
@@ -1108,12 +1205,16 @@ function findByCode(code) {
   return [...D.parts.values()].filter(p => [p.partNumber, p.qbPartNumber, ...suppliers(p).map(s => s.partNumber)].some(x => x && String(x).toLowerCase() === lc));
 }
 function onCode(code) {
-  stopScan();
+  stopScan(); code = codeFrom(code);
   const bm = String(code || '').trim().match(/^dims:bin:(.+)$/i);
+  if (putInto) { const into = putInto; putInto = null; const hits = bm ? [] : findByCode(code);
+    if (hits.length !== 1) { toast(hits.length ? `${hits.length} parts match — scan the part's own label` : 'That isn\'t a part label'); return; }
+    run(null, async () => { await setBin(hits[0], into, 'scanned'); tab = 'parts'; stack = [{v: 'bins'}, {v: 'bin', id: binKey(into)}]; render(); }); return; }
   if (bm) { if (D.locations.get(bm[1])) { tab = 'parts'; stack = [{v: 'bins'}, {v: 'bin', id: bm[1]}]; render(); window.scrollTo(0, 0); toast('Bin ' + locLabel(bm[1])); }
             else toast('That bin isn\'t in DIMS any more'); return; }
   const hits = findByCode(code);
-  if (hits.length === 1) { tab = 'parts'; stack = [{v: 'part', id: hits[0].id}]; render(); window.scrollTo(0, 0); toast('Found ' + hits[0].name); return; }
+  if (hits.length === 1) { tab = 'parts'; stack = [{v: 'part', id: hits[0].id}]; render(); window.scrollTo(0, 0);
+    const n = projectIds(hits[0]).length; toast(`${hits[0].name} · ${locLabel(hits[0].locationId) || 'no bin'}${n ? ` · ${n} project${n === 1 ? '' : 's'}` : ''}`); return; }
   tab = 'parts'; stack = []; search = String(code).replace(/^dims:part:/i, ''); pfilter = 'all'; render();
   toast(hits.length ? `${hits.length} parts match` : 'No part with that code — searching');
 }
@@ -1145,7 +1246,7 @@ function stopScan() {
 async function printLabel(p) {
   try {
     if (!window.qrcode) await loadScript('https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js');
-    const qr = window.qrcode(0, 'M'); qr.addData('dims:part:' + p.id); qr.make();
+    const qr = window.qrcode(0, 'M'); qr.addData(scanLink('dims:part:' + p.id)); qr.make();
     const svg = qr.createSvgTag({cellSize: 4, margin: 0, scalable: true});
     document.getElementById('print').innerHTML = `<div class="label">${svg}<div><b>${esc(p.partNumber || p.name)}</b><span>${esc(p.partNumber ? p.name : '')}</span><span>${esc(locLabel(p.locationId))}</span></div></div>`;
     window.print();
@@ -1185,6 +1286,20 @@ document.addEventListener('submit', async e => {
     });
     return;
   }
+  if (f.id === 'binform') {
+    const g = id => document.getElementById(id).value.trim(), id = f.dataset.id;
+    const rack = g('b-rack'), shelf = g('b-shelf'), pos = g('b-pos'), size = g('b-size');
+    if (!rack || shelf === '' || pos === '') { toast('Rack, shelf and bin position'); return; }
+    const dup = [...D.locations.values()].find(l => l.id !== id && String(l.rack) === rack && num(l.shelf) === num(shelf) && num(l.binPosition) === num(pos) && (l.binSize || 'small') === size);
+    if (dup) { toast('That bin already exists: ' + locLabel(dup.id)); return; }
+    const fields = {rack, shelf: Math.round(num(shelf)), binPosition: Math.round(num(pos)), binSize: size, name: g('b-name'), description: g('b-desc'),
+      sections: document.getElementById('b-sec').checked, updatedAt: Date.now()};
+    run(f.querySelector('.primary'), async () => {
+      if (id) { await patchRecord('locations', id, x => ({...x, ...fields})); closeSheet(); toast('Bin saved'); render(); return; }
+      const rec = await insertRecord('locations', {id: uid(), ...fields}); closeSheet(); toast('Bin added: ' + locLabel(rec.id));
+      tab = 'parts'; stack = [{v: 'bins'}, {v: 'bin', id: rec.id}]; render(); });
+    return;
+  }
   if (f.id === 'editpart') {
     const g = id => document.getElementById(id).value, id = current().id;
     const nOrBlank = v => v.trim() === '' ? null : num(v);
@@ -1203,6 +1318,7 @@ document.addEventListener('submit', async e => {
 });
 document.addEventListener('input', e => {
   if (e.target.id === 'q') { search = e.target.value; const pos = e.target.selectionStart; render(); const n = document.getElementById('q'); n.focus(); n.setSelectionRange(pos, pos); }
+  if (e.target.id === 'bp-q') { fillPut(e.target.value); return; }
   if (e.target.id === 'bq') { binSearch = e.target.value; const pos = e.target.selectionStart; render(); const n = document.getElementById('bq'); n.focus(); n.setSelectionRange(pos, pos); }
 });
 document.addEventListener('change', e => {
@@ -1283,11 +1399,22 @@ document.addEventListener('click', e => {
     if (a === 'label') { printLabel(part(arg)); return; }
     if (a === 'binlabel') { printBinLabel(arg); return; }
     if (a === 'binprint') { printBinning(); return; }
-    if (a === 'binput') { const words = prompt('Part name or number to put in ' + locLabel(arg)); if (!words) return;
-      const w = words.toLowerCase().split(/\s+/).filter(Boolean), hits = [...D.parts.values()].filter(p => !p.discontinued && w.every(x => label(p).toLowerCase().includes(x)));
-      if (!hits.length) { toast('No part matches'); return; } if (hits.length > 1 && !hits.some(p => label(p).toLowerCase() === words.toLowerCase())) { toast(`${hits.length} parts match — be more exact`); return; }
-      const p = hits.find(p => label(p).toLowerCase() === words.toLowerCase()) || hits[0];
-      run(t, async () => { await patchRecord('parts', p.id, x => ({...x, locationId: arg, updatedAt: Date.now()})); toast(`${p.name} → ${locLabel(arg)}`); render(); }); return; }
+    if (a === 'binnew') { binFormSheet(null); return; }
+    if (a === 'binedit') { binFormSheet(D.locations.get(arg)); return; }
+    if (a === 'bindel') { const l = D.locations.get(arg), ps = binParts(arg);
+      if (!confirm(`Delete bin ${locLabel(arg)}?` + (ps.length ? `\n\n${ps.length} part${ps.length === 1 ? '' : 's'} in it will have no bin.` : ''))) return;
+      run(t, async () => { for (const p of ps) await patchRecord('parts', p.id, x => ({...x, locationId: null, updatedAt: Date.now()}));
+        await deleteRecord('locations', l.id); stack.pop(); toast('Bin deleted'); render(); }); return; }
+    if (a === 'binmove') { moveSheet(part(arg)); return; }
+    if (a === 'binmove-go') { const to = document.getElementById('mv-to').value, p = part(arg);
+      if ((p.locationId || '') === to) { closeSheet(); return; }
+      run(t, async () => { await setBin(p, to); closeSheet(); render(); }); return; }
+    if (a === 'binrm') { const p = part(arg); if (!confirm(`Take ${p.name} out of ${locLabel(p.locationId)}? It will have no bin.`)) return;
+      run(t, async () => { await setBin(p, null); render(); }); return; }
+    if (a === 'binput-go') { const p = part(arg), id = putSheet.bin;
+      run(t, async () => { await setBin(p, id); closeSheet(); render(); }); return; }
+    if (a === 'binscan') { closeSheet(); putInto = arg; startScan().then(() => { const m = document.getElementById('scanmsg'); if (m && putInto) m.textContent = 'Scan a part label to put it in ' + locLabel(arg); }); return; }
+    if (a === 'binput') { putSheet(arg); return; }
     if (a === 'order') { const p = part(arg), b = bestSupplier(p) || suppliers(p)[0], v = b ? b.name : '';
       newPO(v, [poLine(p, Math.max(1, num(p.reorderQty) || 1), v)]); tab = 'buy'; buySeg = 'po'; stack = []; render(); window.scrollTo(0, 0); return; }
     if (a === 'finishby') { const id = current().id, val = document.getElementById('fb').value;
@@ -1329,10 +1456,12 @@ document.addEventListener('click', e => {
       }); return; }
   }
 });
+window.addEventListener('hashchange', () => { const sc = takeHashScan(); if (sc && D) { sessionStorage.removeItem('dims-scan'); onCode(sc); } });
+takeHashScan();
 window.addEventListener('afterprint', () => { document.getElementById('print').innerHTML = ''; });
 applyTheme();
 if (SES) start(); else render();
-window.__dims = {state: () => ({tab, stack, D, profile, rooms, chat, po}), findByCode, onCode, reorderRows, explode, topLevel, bomProjects};
+window.__dims = {state: () => ({tab, stack, D, profile, rooms, chat, po, putInto}), findByCode, onCode, codeFrom, scanLink, reorderRows, explode, topLevel, bomProjects};
 })();
 </script>
 </body>

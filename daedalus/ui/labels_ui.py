@@ -145,7 +145,35 @@ class PrintersDialog(QDialog):
             b.clicked.connect(fn)
             row.addWidget(b)
         v.addLayout(row)
+        q = QHBoxLayout()
+        q.addWidget(QLabel("QR codes open"))
+        self.qr = QLineEdit(L.qr_url())
+        self.qr.setPlaceholderText("DIMS Mobile address, e.g. https://you.github.io/daedalus/shop/ — empty: plain codes")
+        self.qr.setToolTip("With an address, a label's QR code is a link: any phone camera opens DIMS Mobile on the "
+                           "part (projects using it, its bin, stock) or bin. Without one, only DIMS Mobile's scanner "
+                           "reads it.")
+        self.qr.editingFinished.connect(self._save_qr)
+        here = QPushButton("This PC's DIMS Mobile")
+        here.setToolTip("The address DIMS Mobile is served at from this PC (Tools ▸ DIMS Mobile)")
+        here.clicked.connect(self._this_pc)
+        q.addWidget(self.qr, 1)
+        q.addWidget(here)
+        v.addLayout(q)
         self.fill()
+
+    def _save_qr(self):
+        try:
+            L.set_qr_url(self.qr.text())
+        except LinkError as e:
+            QMessageBox.warning(self, "Label printers", str(e))
+            self.qr.setText(L.qr_url())
+
+    def _this_pc(self):
+        from ..inventory import mobile_server as MS
+        srv = MS.get()
+        url = srv.app_url() if srv is not None and srv.running() else f"https://{MS.lan_addresses()[0]}:{MS.HTTPS_PORT}/"
+        self.qr.setText(url)
+        self._save_qr()
 
     def fill(self):
         self.list.clear()

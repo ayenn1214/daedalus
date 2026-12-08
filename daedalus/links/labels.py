@@ -9,8 +9,9 @@ Printers (Settings ▸ Label printers, kept as a list):
            or a PDF of those sheets. Start part-way into a used sheet with start= (label 1 = top left, across first).
   pdf      A PDF to print yourself (one label per page at the label size).
 
-A label: QR code + up to three lines. Part labels carry  dims:part:<id>  (DIMS Mobile's scanner opens the part);
-bin labels carry  dims:bin:<id>.
+A label: QR code + up to three lines. Part labels carry  dims:part:<id>, bin labels  dims:bin:<id>. With the DIMS Mobile
+address set (Label printers ▸ QR codes open), the code is a link — <address>#scan=dims:part:<id> — so any phone camera
+opens DIMS Mobile on that part (its projects, bin, stock) or bin; DIMS Mobile's own scanner reads both forms.
 """
 from __future__ import annotations
 
@@ -62,11 +63,39 @@ SIZES = {"2x1": (50.8, 25.4), "2.25x1.25": (57.15, 31.75), "3x2": (76.2, 50.8), 
 
 
 # ------------------------------------------------------------------ what goes on a label
+def qr_url() -> str:
+    """The DIMS Mobile address QR codes link to ('' = plain dims: codes)."""
+    return str(json_setting("labels/qr_url", "") or "").strip()
+
+
+def set_qr_url(url: str):
+    url = (url or "").strip()
+    if url and not url.lower().startswith(("https://", "http://")):
+        raise LinkError("The DIMS Mobile address starts with https://")
+    set_json_setting("labels/qr_url", url)
+
+
+def qr_payload(kind: str, rid: str, base: str | None = None) -> str:
+    from urllib.parse import quote
+    code = f"dims:{kind}:{rid}"
+    base = qr_url() if base is None else base
+    return f"{base.split('#')[0]}#scan={quote(code, safe='')}" if base else code
+
+
+def code_from(text: str) -> str:
+    """dims:part:<id> / dims:bin:<id> out of a scanned code or label link."""
+    import re
+    from urllib.parse import unquote
+    t = unquote(str(text or "").strip())
+    m = re.search(r"dims:(part|bin):([^&#?\s]+)", t, re.I)
+    return f"dims:{m.group(1).lower()}:{m.group(2)}" if m else t
+
+
 def part_label(inv, p) -> dict:
     from ..inventory import model as M
     bin_ = inv.location_label_for(p.get("locationId")) if p.get("locationId") else ""
     rev = f"Rev {p['revision']}" if p.get("revision") else ""
-    return {"qr": f"dims:part:{p['id']}", "title": M.label(p),
+    return {"qr": qr_payload("part", p["id"]), "title": M.label(p),
             "line2": (p.get("description") or M.TYPE_LABEL.get(p.get("type"), ""))[:60],
             "line3": "  ·  ".join(x for x in (f"Bin {bin_}" if bin_ else "", rev) if x)}
 
@@ -74,7 +103,7 @@ def part_label(inv, p) -> dict:
 def bin_label(inv, loc) -> dict:
     name = inv.location_label(loc) if hasattr(inv, "location_label") else loc.get("name", "")
     n = sum(1 for p in inv.parts if str(p.get("locationId") or "").split("::")[0] == loc["id"])
-    return {"qr": f"dims:bin:{loc['id']}", "title": name, "line2": loc.get("description", "") or "",
+    return {"qr": qr_payload("bin", loc["id"]), "title": name, "line2": loc.get("description", "") or "",
             "line3": f"{n} part{'s' if n != 1 else ''}"}
 
 
