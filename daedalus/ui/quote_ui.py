@@ -226,6 +226,10 @@ class QuotePage(QWidget):
         br.addWidget(_btn("Save CSV…", self.save_csv))
         br.addWidget(_btn("Log to history", self.log_history, "Keep this quote in the History tab"))
         br.addStretch(1)
+        self.nest_btn = _btn("Nest on sheet…", self.open_nest, "Laser cut placement: nest this part (and others of "
+                             "the same thickness) on raw sheet, optimise the sheet size, cut order, DXF / G-code",
+                             primary=True)
+        br.addWidget(self.nest_btn)
         v.addLayout(br)
         rv.addWidget(c, 3)
 
@@ -344,6 +348,8 @@ class QuotePage(QWidget):
         if not b.isChecked():
             b.setChecked(True)
         self.use_cam.setVisible(key == "cnc")
+        if hasattr(self, "nest_btn"):
+            self.nest_btn.setVisible(key == "sheet")
         self._build_form()
         self._machines_to_combos()
         if recalc:
@@ -532,6 +538,17 @@ class QuotePage(QWidget):
         if pg is not None and hasattr(pg, "commit"):
             pg.commit(f"Used {self._n(r['need'])} {r['unit']} of {r['name']} for {q['object']}")
         self.status.emit(f"Took {self._n(r['need'])} {r['unit']} of {r['name']} out of stock")
+        self.recalc()
+
+    def open_nest(self):
+        from .nest_ui import NestDialog
+        name = self.part.currentData()
+        if not name:
+            return
+        _inv, pg = self._inv()
+        d = NestDialog(self.doc(), self, obj=name, qty=self.qty.value(), inv_page=pg,
+                       material=self.doc().material_of(name), params=self.params.get("sheet"))
+        d.exec()
         self.recalc()
 
     def recalc(self):
