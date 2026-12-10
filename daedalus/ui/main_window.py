@@ -98,6 +98,7 @@ class MainWindow(QMainWindow):
         self.HOME = 5
         from .quote_ui import QuotePage
         self.quote_page = QuotePage(lambda: self.doc)
+        self.quote_page.inventory = lambda: self.inventory_page      # raw material on hand (DIMS)
         self.quote_page.closed.connect(lambda: self.stack.setCurrentIndex(0))
         self.quote_page.status.connect(lambda t: self.statusBar().showMessage(t, 6000))
         self.quote_page.simulate_requested.connect(lambda: self.simulate_gcode())

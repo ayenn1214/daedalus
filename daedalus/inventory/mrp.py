@@ -97,7 +97,7 @@ def fin_of(p) -> dict:
 def is_material(p) -> bool:
     """Numbered raw material (####-###) or a part flagged as material."""
     pre, _s = split_number(p.get("partNumber") or "")
-    return bool(p.get("isMaterial")) or bool(pre and pre.isdigit())
+    return bool(p.get("isMaterial")) or p.get("type") == "material" or bool(pre and pre.isdigit())
 
 
 def level_of(pn: str):

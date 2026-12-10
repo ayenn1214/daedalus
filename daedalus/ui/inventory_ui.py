@@ -2953,6 +2953,21 @@ class InventoryPage(QWidget):
         row.addWidget(_btn("Save Rate", lambda: (setattr(inv, "exchangeRate", rate.value()),
                                                  self.commit("Exchange rate saved"))))
         v.addLayout(row)
+        from ..inventory import raw as RAW
+        row = QHBoxLayout()
+        raw_on = QCheckBox("Track raw material in inventory")
+        raw_on.setChecked(RAW.enabled(inv))
+        raw_on.setToolTip("Plate, sheet, bar and tube stock as parts (type Raw Material), counted by lb, kg, ft, "
+                          "in, sheet or piece. Quote then shows how much of it a job needs, what's on hand and what's "
+                          "left, and can take it out of stock.")
+        raw_on.toggled.connect(lambda on: (RAW.set_enabled(inv, on),
+                                           self.commit("Raw material " + ("on" if on else "off"))))
+        row.addWidget(raw_on)
+        n_raw = len(RAW.items(inv))
+        row.addWidget(_muted(("Add stock in Parts as type Raw Material (form, material, size, unit). "
+                              if RAW.enabled(inv) else "Off — Raw Material isn't offered as a part type. ")
+                             + (f"{n_raw} raw material item{'s' if n_raw != 1 else ''} in DIMS." if n_raw else "")), 1)
+        v.addLayout(row)
         v.addWidget(_section("Import from Excel / CSV"))
         row = QHBoxLayout()
         row.addWidget(_muted("Columns: Type, Name, Part Number, QuickBooks Part #, Drawing URL, Category, Head Style, "

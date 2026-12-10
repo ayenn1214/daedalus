@@ -157,3 +157,113 @@ def test_auto_cam_two_setups(tmp_path):
                         "profile": False})
     holes2 = sum(o["holes"] for o in r2["summary"]["operations"] if "drill" in o["tool"] and "spot" not in o["tool"])
     assert holes2 == 1                                           # only the hole from the other side
+
+
+def _raw_inv():
+    from daedalus.inventory import model as M
+    from daedalus.inventory import raw as RAW
+    inv = M.Inventory()
+    inv.userName = "Ankur"
+    RAW.set_enabled(inv, True)
+    inv.parts = [
+        M.new_part(id="pl", type="material", name="6061 PLATE 1/2", unit="lb", currentStock=40, unitCost=4.5,
+                   reorderPoint=20, raw={"form": "plate", "material": "Aluminum 6061-T6", "thickness": 25.4}),
+        M.new_part(id="sh", type="material", name="6061 SHEET 3MM", unit="sheet", currentStock=1, unitCost=180,
+                   raw={"form": "sheet", "grade": "6061-T6", "thickness": 3.0, "width": 1219.2, "length": 2438.4}),
+        M.new_part(id="bar", type="material", name="6061 FLAT 2x1", unit="ft", currentStock=10, unitCost=12,
+                   raw={"form": "flat bar", "material": "Aluminum 6061-T6", "width": 50.8, "thickness": 25.4}),
+        M.new_part(id="thin", type="material", name="6061 PLATE 1/4", unit="lb", currentStock=99,
+                   raw={"form": "plate", "material": "Aluminum 6061-T6", "thickness": 6.35}),
+        M.new_part(id="st", type="material", name="A36 PLATE", unit="lb", currentStock=500,
+                   raw={"form": "plate", "material": "Steel ASTM A36", "thickness": 25.4}),
+        M.new_part(id="fa", type="fastener", name="BOLT")]
+    return inv
+
+
+def test_raw_material_needs():
+    from daedalus.core import materials as MAT
+    from daedalus.inventory import raw as RAW
+    from daedalus.inventory import mrp as R
+    inv = _raw_inv()
+    al = MAT.get("Aluminum 6061-T6")
+    assert RAW.enabled(inv) and [p["id"] for p in RAW.items(inv)] == ["pl", "sh", "bar", "thin", "st"]
+    assert R.is_material(inv.part("pl")) and RAW.matches(inv.part("sh"), "Aluminum 6061-T6")
+    assert not RAW.matches(inv.part("st"), "Aluminum 6061-T6")
+    blk = Box(100, 40, 20)
+    q = Q.calc_cnc(Q.part_geometry(blk), al, qty=10)
+    q["object"] = "Block"
+    rows = {r["id"]: r for r in RAW.needs(inv, q, al)}
+    assert set(rows) == {"pl", "sh", "bar", "thin"}                                # steel isn't offered
+    pl = rows["pl"]                                                               # 22 mm stock from 1" plate
+    each = (104 + 3) * (44 + 3) * 25.4                                            # mm³ incl. plate kerf
+    assert pl["fits"] and pl["need"] == pytest.approx(each * 10 / 1e3 * al.density / 1e3 / 0.45359237, rel=1e-3)
+    assert pl["left"] == pytest.approx(40 - pl["need"]) and pl["cost"] == pytest.approx(pl["need"] * 4.5, abs=0.01)
+    assert not rows["thin"]["fits"] and "needs 22.0 mm" in rows["thin"]["why"]
+    assert rows["bar"]["fits"] and rows["bar"]["need"] == pytest.approx((104 + 3) * 10 / 304.8, abs=1e-3)
+    assert not rows["sh"]["fits"]                                                 # 3 mm sheet: too thin
+    q100 = Q.calc_cnc(Q.part_geometry(blk), al, qty=100)
+    q100["object"] = "Block"
+    big = {r["id"]: r for r in RAW.needs(inv, q100, al)}
+    assert big["pl"]["short"] > 0 and big["pl"]["left"] < 0
+    # sheet / laser: sheets counted by fit on the 4×8
+    plate = Box(200, 100, 3)
+    qs = Q.calc_sheet(Q.part_geometry(plate), al, qty=150)
+    rs = {r["id"]: r for r in RAW.needs(inv, qs, al)}
+    sh = rs["sh"]
+    per = max(int(1219.2 // 200.4) * int(2438.4 // 100.4), int(1219.2 // 100.4) * int(2438.4 // 200.4))
+    assert sh["fits"] and sh["per"] == per and sh["need"] == -(-150 // per) and sh["short"] == sh["need"] - 1
+    assert not rs["pl"]["fits"] and "the part is 3.00 mm" in rs["pl"]["why"]
+    # re-price from stock, use it
+    rq = RAW.with_stock_cost(q, pl["cost"], 20)
+    assert rq["material_cost"] == pl["cost"] and rq["total"] == pytest.approx((rq["machine_cost"] + pl["cost"]) * 1.2)
+    tx = RAW.use(inv, "pl", pl["need"], "Quote: Block ×10")
+    assert inv.part("pl")["currentStock"] == pytest.approx(40 - pl["need"], abs=1e-3)
+    assert inv.transactions[-1]["id"] == tx and inv.transactions[-1]["mode"] == "usage"
+    RAW.set_enabled(inv, False)
+    assert not RAW.enabled(inv)
+
+
+def test_raw_material_quote_card(tmp_path, monkeypatch):
+    import os
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication, QMessageBox
+    QApplication.instance() or QApplication([])
+    from daedalus.ui.quote_ui import QuotePage
+    doc = Document()
+    doc.set_material("Aluminum 6061-T6") if hasattr(doc, "set_material") else setattr(doc, "material",
+                                                                                         "Aluminum 6061-T6")
+    from daedalus.ai.tools import ToolExecutor
+    ex = ToolExecutor(doc)
+    ex.run("add_sketch", {"plane": "XY", "entities": [{"type": "rect", "x": 0, "y": 0, "w": 100, "h": 40}]})
+    ex.run("add_extrude", {"sketch": doc.features[-1].name, "depth": 20})
+    inv = _raw_inv()
+    commits = []
+
+    class Pg:
+        def __init__(self):
+            self.inv = inv
+
+        def commit(self, msg):
+            commits.append(msg)
+    page = QuotePage(lambda: doc, Q.Shop(tmp_path / "shop.json"))
+    page.inventory = lambda: Pg()
+    page.refresh()
+    page.set_process("cnc")
+    page.qty.setValue(10)
+    assert page.raw_card.isVisibleTo(page) and page.raw_tab.rowCount() == 4
+    r = page.raw_choice()
+    assert r["id"] == "pl" and "needs" in page.raw_lab.text() and page.raw_use.isEnabled()
+    assert page.last["raw"]["id"] == "pl"
+    before = page.last["material_cost"]
+    page.raw_price.setChecked(True)
+    assert page.last["material_source"] == "DIMS stock" and page.last["material_cost"] == r["cost"] != before
+    assert "DIMS stock" in Q.text(page.last) and "Raw material" in Q.text(page.last)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Yes)
+    page.use_raw()
+    assert commits and "Used" in commits[0] and inv.part("pl")["currentStock"] == pytest.approx(40 - r["need"], abs=1e-3)
+    page.log_history()
+    assert page.shop.history[-1]["raw"].endswith("6061 PLATE 1/2")
+    from daedalus.inventory import raw as RAW
+    RAW.set_enabled(inv, False)                                                   # off → card hidden
+    page.recalc()
+    assert not page.raw_card.isVisibleTo(page)

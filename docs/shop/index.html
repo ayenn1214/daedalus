@@ -362,7 +362,7 @@ const part = id => D.parts.get(id);
 const label = p => (p.partNumber ? p.partNumber + ' ' : '') + p.name;
 const hasBom = p => !!(p && p.components && p.components.length);
 const isWeld = p => !!(p && p.isWeldment);
-const TYPE = {fastener: 'Fastener', purchased: 'Purchased', manufactured: 'MFG'};
+const TYPE = {fastener: 'Fastener', purchased: 'Purchased', manufactured: 'MFG', material: 'Raw material'};
 const PROD = ['Not Started', 'In Fab', 'In Finishing', 'Complete', 'Cancelled'];
 const OPEN_PO = ['Ordered', 'Partial', 'Shipped', 'Backordered'];
 function locLabel(id) {

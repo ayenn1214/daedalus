@@ -91,9 +91,11 @@ class PartDialog(_Base):
         body = QWidget()
         f = QFormLayout(body)
         self.type = QComboBox()
-        for k, lab in M.TYPES:
-            self.type.addItem(lab, k)
-        self.type.setCurrentIndex([k for k, _ in M.TYPES].index(p.get("type", "fastener")))
+        from ..inventory import raw as RAW
+        for k, lab in M.TYPES:                   # Raw Material only when DIMS tracks it (or the part already is one)
+            if k != "material" or RAW.enabled(inv) or p.get("type") == "material":
+                self.type.addItem(lab, k)
+        self.type.setCurrentIndex(max(0, self.type.findData(p.get("type", "fastener"))))
         self.name = QLineEdit(p.get("name", ""))
         self.cat_combo = QComboBox()
         self.cat_combo.addItem("—", "")
@@ -343,10 +345,53 @@ class PartDialog(_Base):
             cp = inv.part(c.get("partId"))
             if cp:
                 self._comp_row(cp, c.get("qty", 1))
+        # raw material: form, material, stock size
+        self.raw_box = QGroupBox("Raw material")
+        rf = QFormLayout(self.raw_box)
+        r = p.get("raw") or {}
+        self.raw_form = QComboBox()
+        self.raw_form.addItems(RAW.FORMS)
+        self.raw_form.setCurrentText(r.get("form") or "plate")
+        self.raw_mat = QComboBox()
+        self.raw_mat.setEditable(True)
+        from ..core import materials as MAT
+        self.raw_mat.addItem("")
+        for mm in MAT.LIBRARY:
+            self.raw_mat.addItem(mm.name)
+        self.raw_mat.setCurrentText(r.get("material") or "")
+        self.raw_mat.setToolTip("The Daedalus material — quotes match raw stock on this (or on the grade)")
+        self.raw_grade = QLineEdit(r.get("grade") or "")
+        self.raw_grade.setPlaceholderText("6061-T6, A36, 304 2B …")
+        rf.addRow("Form", self.raw_form)
+        rf.addRow("Material", self.raw_mat)
+        rf.addRow("Grade", self.raw_grade)
+        self.raw_dims = {}
+        dg = QGridLayout()
+        for i, (k, lab) in enumerate((("thickness", "Thickness"), ("width", "Width"), ("length", "Length"),
+                                      ("diameter", "Diameter"), ("wall", "Wall"))):
+            sb = QDoubleSpinBox()
+            sb.setRange(0, 100_000)
+            sb.setDecimals(3)
+            sb.setSuffix(" mm")
+            sb.setSpecialValueText("—")
+            sb.setValue(M.num(r.get(k)))
+            sb.setToolTip("Blank (—) = not fixed, e.g. plate bought by the pound")
+            self.raw_dims[k] = sb
+            dg.addWidget(QLabel(lab), i // 3, (i % 3) * 2)
+            dg.addWidget(sb, i // 3, (i % 3) * 2 + 1)
+        rf.addRow(dg)
+        hint = QLabel("Stock is counted in the Unit below: lb, kg, ft, in, m, mm, sheet or pc (sheet / pc = whole "
+                      "pieces of the size above). Unit cost is per that unit.")
+        hint.setWordWrap(True)
+        hint.setObjectName("muted")
+        rf.addRow(hint)
+        self.raw_form.currentTextChanged.connect(lambda *_: self._sync_raw())
+        f.addRow(self.raw_box)
         # stock
-        self.stock = QSpinBox()
+        self.stock = QDoubleSpinBox()
         self.stock.setRange(-1_000_000, 10_000_000)
-        self.stock.setValue(int(M.num(p.get("currentStock"))))
+        self.stock.setDecimals(3)
+        self.stock.setValue(M.num(p.get("currentStock")))
         self.unit = QLineEdit(p.get("unit") or "ea")
         self.rp = _qty(p.get("reorderPoint"))
         self.rq = _qty(p.get("reorderQty"))
@@ -650,7 +695,19 @@ class PartDialog(_Base):
                             for c, k in enumerate(("rev", "description", "date", "by"))})
             self.rev_hist = list(reversed(out))
 
+    def _sync_raw(self):
+        f = self.raw_form.currentText()
+        show = {"thickness": f not in ("round bar", "round tube"), "width": f not in ("round bar", "round tube"),
+                "length": True, "diameter": f in ("round bar", "round tube"), "wall": "tube" in f}
+        for k, sb in self.raw_dims.items():
+            sb.setEnabled(show[k])
+
     def _sync(self):
+        self.raw_box.setVisible(self.type.currentData() == "material")
+        if self.type.currentData() == "material":
+            self._sync_raw()
+            if self.unit.text().strip() in ("", "ea"):
+                self.unit.setText("lb")
         fast = self.type.currentData() == "fastener"
         self.fast.setVisible(fast)
         self.cat_combo.setVisible(fast)
@@ -790,6 +847,11 @@ class PartDialog(_Base):
         if not self.name.text().strip():
             raise ValueError("Give the part a name")
         self.inv.check_bin_change(self.part or {}, self.loc.currentData())
+        if self.type.currentData() == "material":
+            from ..inventory import raw as RAW
+            if self.unit.text().strip().lower() not in RAW.UNITS:
+                raise ValueError(f"Raw material is counted in {', '.join(RAW.UNITS)} — not "
+                                 f"'{self.unit.text().strip()}'")
         pids = [cb.currentData() for cb, _q, _r in self.proj_rows if cb.currentData()]
         if len(pids) != len(set(pids)):
             raise ValueError("A project is listed twice — keep one line per project")
@@ -810,7 +872,8 @@ class PartDialog(_Base):
         out = {"type": typ, "name": self.name.text().strip(), "category": self.category(),
                "partNumber": self.pn.text().strip(), "qbPartNumber": self.qb.text().strip(),
                "drawingUrl": M.portable_path(self.drawing.text()), "notes": self.notes.toPlainText().strip(),
-               "currentStock": self.stock.value(), "unit": self.unit.text().strip() or "ea",
+               "currentStock": (int(self.stock.value()) if float(self.stock.value()).is_integer()
+                                else round(self.stock.value(), 3)), "unit": self.unit.text().strip() or "ea",
                "reorderPoint": self.rp.value(), "reorderQty": self.rq.value(), "unitCost": self.cost.value(), "weightLb": round(self.weight.value(), 4),
                "unitCostCurrency": self.cost_cur.currentText(), "locationId": self.loc.currentData(),
                "suppliers": sups, "updatedAt": M.now_ms(), "cadFile": M.portable_path(self.cad.text()),
@@ -835,6 +898,13 @@ class PartDialog(_Base):
                        length=self.length.text().strip(), grade=self.grade.currentText().strip(),
                        fastenerMaterial=self.f_mat.currentText().strip(),
                        fastenerFinish=self.f_fin.currentText().strip())
+        if typ == "material":
+            from ..inventory import raw as RAW
+            out["unit"] = out["unit"].lower()
+            out["raw"] = {"form": self.raw_form.currentText(), "material": self.raw_mat.currentText().strip(),
+                          "grade": self.raw_grade.text().strip(),
+                          **{k: round(sb.value(), 3) for k, sb in self.raw_dims.items() if sb.value() and sb.isEnabled()}}
+            out["isMaterial"] = True
         if typ == "manufactured":
             out["material"] = {"shape": self.m_shape.currentText().strip(), "grade": self.m_grade.currentText().strip(),
                                "size": self.m_size.text().strip(), "qty": self.m_qty.value(),

@@ -66,6 +66,8 @@ class QuotePage(QWidget):
                        "sheet": {**Q.SHEET_DEFAULTS, **self.shop.data.get("params", {}).get("sheet", {})}}
         self.geom = None
         self.last = None
+        self.inventory = None          # () -> the DIMS page (set by the main window) — raw material on hand
+        self.raw_rows: list = []
         self._fields = {}
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -239,6 +241,37 @@ class QuotePage(QWidget):
         rv.addWidget(c, 2)
 
         c, v = _card()
+        self.raw_card = c
+        v.addWidget(_h("RAW MATERIAL · DIMS"))
+        self.raw_lab = QLabel("")
+        self.raw_lab.setWordWrap(True)
+        self.raw_lab.setObjectName("hint")
+        v.addWidget(self.raw_lab)
+        self.raw_tab = QTableWidget(0, 5)
+        self.raw_tab.setHorizontalHeaderLabels(["Stock", "Needed", "On hand", "Left after", "Cost"])
+        self.raw_tab.verticalHeader().setVisible(False)
+        self.raw_tab.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        for i in range(1, 5):
+            self.raw_tab.horizontalHeader().setSectionResizeMode(i, QHeaderView.ResizeToContents)
+        self.raw_tab.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.raw_tab.setSelectionBehavior(QTableWidget.SelectRows)
+        self.raw_tab.setSelectionMode(QTableWidget.SingleSelection)
+        self.raw_tab.setMaximumHeight(170)
+        self.raw_tab.itemSelectionChanged.connect(self._raw_selected)
+        v.addWidget(self.raw_tab)
+        rrow = QHBoxLayout()
+        self.raw_price = QCheckBox("Price material from this stock")
+        self.raw_price.setToolTip("Material cost = what the job needs × the stock item's unit cost in DIMS")
+        self.raw_price.toggled.connect(lambda _v: self.recalc())
+        rrow.addWidget(self.raw_price)
+        rrow.addStretch(1)
+        self.raw_use = _btn("Use from inventory…", self.use_raw, "Take what this job needs out of DIMS stock "
+                                                                  "(logged as usage)", primary=True)
+        rrow.addWidget(self.raw_use)
+        v.addLayout(rrow)
+        rv.addWidget(c, 2)
+
+        c, v = _card()
         v.addWidget(_h("SCHEDULE THIS JOB"))
         srow = QHBoxLayout()
         self.book_machine = QComboBox()
@@ -386,8 +419,131 @@ class QuotePage(QWidget):
         q["object"] = name
         return q
 
+    # ------------------------------------------------------------------ raw material (DIMS)
+    def _inv(self):
+        pg = self.inventory() if callable(self.inventory) else None
+        return getattr(pg, "inv", None), pg
+
+    @staticmethod
+    def _n(v) -> str:
+        return f"{v:,.2f}".rstrip("0").rstrip(".") if isinstance(v, (int, float)) else str(v)
+
+    def _raw_refresh(self, q):
+        """Fill the raw-material card for quote q (hidden when DIMS doesn't track raw material)."""
+        from ..inventory import raw as RAW
+        inv, _pg = self._inv()
+        on = self._raw_on = inv is not None and RAW.enabled(inv)
+        self.raw_card.setVisible(on)
+        if not on or q is None:
+            self.raw_rows = []
+            return
+        keep = self._raw_sel_id()
+        mat = self.doc().material_of(q["object"])
+        self.raw_rows = RAW.needs(inv, q, mat, self.params[self.process])
+        self.raw_tab.blockSignals(True)
+        self.raw_tab.setRowCount(len(self.raw_rows))
+        for i, r in enumerate(self.raw_rows):
+            u = r["unit"]
+            vals = [f"{r['name']}  ·  {r['desc']}" if r["desc"] and r["desc"] not in r["name"] else r["name"],
+                    (f"{self._n(r['need'])} {u}" + (f"  ({r['per']}/ea)" if r["per"] else "")) if r["fits"] else "—",
+                    f"{self._n(r['on_hand'])} {u}", f"{self._n(r['left'])} {u}" if r["fits"] else "—",
+                    f"${r['cost']:,.2f}" if r["fits"] and r["cost"] is not None else "—"]
+            for j, t in enumerate(vals):
+                it = QTableWidgetItem(t)
+                it.setData(Qt.UserRole, r["id"])
+                if not r["fits"]:
+                    it.setForeground(QBrush(QColor(theme.MUTED)))
+                    it.setToolTip(f"Doesn't fit: {r['why']}")
+                elif r["short"] > 0 and j in (3, 2):
+                    it.setForeground(QBrush(QColor("#e5534b")))
+                    it.setToolTip(f"Short {self._n(r['short'])} {u}")
+                elif r["below_reorder"] and j == 3:
+                    it.setForeground(QBrush(QColor("#d4a72c")))
+                    it.setToolTip("At or below its reorder point after this job")
+                self.raw_tab.setItem(i, j, it)
+        self.raw_tab.blockSignals(False)
+        fit = [r for r in self.raw_rows if r["fits"]]
+        row = next((i for i, r in enumerate(self.raw_rows) if r["id"] == keep and r["fits"]), None)
+        if row is None and fit:
+            row = self.raw_rows.index(fit[0])
+        if row is not None:
+            self.raw_tab.blockSignals(True)
+            self.raw_tab.selectRow(row)
+            self.raw_tab.blockSignals(False)
+        if not self.raw_rows:
+            self.raw_lab.setText(f"No raw material in DIMS for {q['material']}. Add it in DIMS ▸ Parts as type Raw "
+                                 "Material (form, material, size, unit).")
+        elif not fit:
+            self.raw_lab.setText(f"{q['material']} stock in DIMS, but none fits this part — hover a row to see why.")
+        else:
+            r = self.raw_rows[row]
+            msg = f"{r['name']}: this job needs {self._n(r['need'])} {r['unit']} of {self._n(r['on_hand'])} on hand"
+            msg += f" — short {self._n(r['short'])} {r['unit']}." if r["short"] > 0 else f", {self._n(r['left'])} left after."
+            if r["below_reorder"] and not r["short"]:
+                msg += " That's at or below its reorder point."
+            self.raw_lab.setText(msg)
+        self._raw_buttons()
+
+    def _raw_sel_id(self):
+        it = self.raw_tab.currentItem()
+        rows = self.raw_tab.selectionModel().selectedRows() if self.raw_tab.selectionModel() else []
+        if rows:
+            it = self.raw_tab.item(rows[0].row(), 0)
+        return it.data(Qt.UserRole) if it is not None else None
+
+    def raw_choice(self):
+        sid = self._raw_sel_id()
+        return next((r for r in self.raw_rows if r["id"] == sid), None)
+
+    def _raw_buttons(self):
+        r = self.raw_choice()
+        ok = bool(r and r["fits"] and r["need"] > 0)
+        self.raw_use.setEnabled(ok)
+        self.raw_price.setEnabled(bool(ok and r["cost"] is not None))
+
+    def _raw_selected(self):
+        self._raw_buttons()
+        if self.raw_price.isChecked():
+            self.recalc()
+        elif self.last is not None:
+            r = self.raw_choice()
+            if r and r["fits"]:
+                self.raw_lab.setText(f"{r['name']}: this job needs {self._n(r['need'])} {r['unit']} of {self._n(r['on_hand'])} on "
+                                     f"hand" + (f" — short {self._n(r['short'])} {r['unit']}." if r["short"] > 0 else
+                                                f", {self._n(r['left'])} left after."))
+
+    def use_raw(self):
+        from ..inventory import raw as RAW
+        r = self.raw_choice()
+        inv, pg = self._inv()
+        if not (r and r["fits"] and inv is not None and self.last):
+            return
+        q = self.last
+        warn = f"\n\nOnly {self._n(r['on_hand'])} {r['unit']} on hand — stock goes to {self._n(r['left'])}." if r["short"] > 0 else ""
+        if QMessageBox.question(self, "Use raw material",
+                                f"Take {self._n(r['need'])} {r['unit']} of {r['name']} out of DIMS stock for "
+                                f"{q['object']} ×{q['qty']}?{warn}") != QMessageBox.Yes:
+            return
+        try:
+            RAW.use(inv, r["id"], r["need"], f"Quote: {q['object']} ×{q['qty']} ({q['process']})")
+        except ValueError as e:
+            QMessageBox.warning(self, "Use raw material", str(e))
+            return
+        if pg is not None and hasattr(pg, "commit"):
+            pg.commit(f"Used {self._n(r['need'])} {r['unit']} of {r['name']} for {q['object']}")
+        self.status.emit(f"Took {self._n(r['need'])} {r['unit']} of {r['name']} out of stock")
+        self.recalc()
+
     def recalc(self):
         q = self.last = self.current()
+        self._raw_refresh(q)
+        if q is not None:
+            r = self.raw_choice() if getattr(self, "_raw_on", False) else None
+            if r and r["fits"]:
+                q["raw"] = {k: r[k] for k in ("id", "name", "unit", "need", "on_hand", "left", "short")}
+                if self.raw_price.isChecked() and r["cost"] is not None:
+                    from ..inventory import raw as RAW
+                    q = self.last = RAW.with_stock_cost(q, r["cost"], self.params[self.process]["margin_pct"])
         self.block.setRowCount(0)
         self.breaks.setRowCount(0)
         if q is None:
@@ -408,7 +564,11 @@ class QuotePage(QWidget):
                      ("Time per part", f"{q['per_part_min']:.2f} min"),
                      ("Setup (once)", f"{q['setup_min']:.0f} min"), ("Sheet used", f"{q['sheet_kg']:.2f} kg")]
         rows += [("Batch machine time", f"{q['batch_hr']:.2f} h"), ("Machine cost", f"${q['machine_cost']:.2f}"),
-                 ("Material cost", f"${q['material_cost']:.2f}"), ("Margin", f"${q['margin']:.2f}")]
+                 ("Material cost", f"${q['material_cost']:.2f}" + ("  (DIMS stock)" if q.get("material_source")
+                                                                     else "")), ("Margin", f"${q['margin']:.2f}")]
+        if q.get("raw"):
+            r = q["raw"]
+            rows.insert(-4, ("Raw material", f"{r['need']:g} {r['unit']} · {r['name']}"))
         self.block.setRowCount(len(rows))
         for i, (k, v) in enumerate(rows):
             a = QTableWidgetItem(k)

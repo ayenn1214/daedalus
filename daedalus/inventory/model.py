@@ -17,7 +17,8 @@ import re
 import string
 import time
 
-TYPES = [("fastener", "Fastener"), ("purchased", "Purchased Part"), ("manufactured", "Manufactured Part")]
+TYPES = [("fastener", "Fastener"), ("purchased", "Purchased Part"), ("manufactured", "Manufactured Part"),
+         ("material", "Raw Material")]               # raw material: only offered when DIMS ▸ Settings turns it on
 TYPE_LABEL = dict(TYPES)
 HEAD_STYLES = ["Hex", "Socket Head", "Button Head", "Flat Head", "Pan Head", "Round Head", "Carriage", "Other"]
 WASHER_TYPES = ["Flat", "Split", "Lock", "Fender", "Other"]

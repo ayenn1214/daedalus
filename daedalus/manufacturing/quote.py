@@ -153,6 +153,7 @@ def calc_sheet(geom: dict, material, params: dict | None = None, qty: int = 1):
             "cut_length": cut_len, "pierces": pierces, "cut_speed": speed, "cut_min": cut_min,
             "pierce_min": pierce_min, "setup_min": p["setup_min"], "per_part_min": per_part,
             "batch_min": batch_min, "batch_hr": batch_min / 60, "sheet_kg": sheet_kg, "part_kg": part_kg,
+            "blank": [bw, bh],
             "machine_cost": mach_cost, "material_cost": mat_cost, "subtotal": sub, "margin": margin,
             "total": total, "unit": total / qty, "rate": p["rate"]}
 
@@ -254,7 +255,9 @@ class Shop:
         self.history.append({"time": time.strftime("%Y-%m-%d %H:%M"), "job": job or q.get("object", ""),
                              "process": q["process"], "material": q["material"], "qty": q["qty"],
                              "hours": round(q["batch_hr"], 3), "unit": round(q["unit"], 2),
-                             "total": round(q["total"], 2)})
+                             "total": round(q["total"], 2),
+                             **({"raw": f"{q['raw']['need']:g} {q['raw']['unit']} {q['raw']['name']}"}
+                                if q.get("raw") else {})})
         del self.history[:-500]
         self.save()
 
@@ -326,8 +329,12 @@ def text(q: dict) -> str:
         rows += [("Thickness", f"{q['thickness']:.2f} mm"), ("Cut length", f"{q['cut_length']:.0f} mm"),
                  ("Pierces", q["pierces"]), ("Time per part", f"{q['per_part_min']:.2f} min")]
     rows += [("Batch machine time", f"{q['batch_hr']:.2f} h"), ("Machine cost", f"${q['machine_cost']:.2f}"),
-             ("Material cost", f"${q['material_cost']:.2f}"), ("Margin", f"${q['margin']:.2f}"),
-             ("TOTAL", f"${q['total']:.2f}"), ("Per part", f"${q['unit']:.2f}")]
+             ("Material cost", f"${q['material_cost']:.2f}" + (" (DIMS stock)" if q.get("material_source") else "")),
+             ("Margin", f"${q['margin']:.2f}"), ("TOTAL", f"${q['total']:.2f}"), ("Per part", f"${q['unit']:.2f}")]
+    if q.get("raw"):
+        r = q["raw"]
+        rows.insert(-5, ("Raw material", f"{r['need']:g} {r['unit']} of {r['name']} (on hand {r['on_hand']:g}, "
+                                         f"left {r['left']:g})"))
     w = max(len(str(k)) for k, _ in rows)
     return "\n".join(f"{str(k).ljust(w)}  {v}" for k, v in rows)
 
