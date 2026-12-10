@@ -9,7 +9,7 @@ Parametric desktop CAD with an AI modelling copilot.<br>
 Python · Qt (PySide6) · OpenCASCADE (build123d / OCP) · VTK
 </p>
 
-<p align="center"><b>v3.1.8</b> · Windows (also runs on Linux/macOS) · <a href="#version-history">Version history</a></p>
+<p align="center"><b>v3.1.9</b> · Windows (also runs on Linux/macOS) · <a href="#version-history">Version history</a></p>
 
 <p align="center"><img src="docs/screenshot.png" width="860" alt="Daedalus main window"></p>
 
@@ -780,6 +780,7 @@ Daedalus's own. No SolidWorks code, icons, assets or trade dress are used — do
 
 | Version | Highlights |
 |---|---|
+| **3.1.9** | Raw material in DIMS (Settings toggle; Raw Material part type with form, material, grade, stock size, unit lb/kg/ft/in/m/mm/sheet/pc) used by Quote: needed, on hand, left after, short, cost, price from stock, use from inventory · Windows taskbar shows the Daedalus logo (window identity, relaunch for pins, multi-size .ico) |
 | **3.1.8** | DIMS: assign fasteners to bins from Locations (per bin, or every fastener with a Bin column); Projects section on the part form (new and existing parts, qty per unit); bin lock (a locked bin takes no new parts — desktop and DIMS Mobile); bin labels list every part's name |
 | **3.1.7** | Remove copies of Daedalus (find every install, folder, checkout, pip package and download; Recycle Bin; --remove-copies) · Label sheets for office printers (Avery 5163 10 per sheet, L7173, 5160/5161/5162/5164/5167, L7160/L7163/L7165/L7651; start part-way into a sheet) · DIMS Mobile: label QR links open the part or bin from any phone camera; scanned part shows projects using it and its bin; editors add, edit and delete bins and put / move / remove parts (search or scan) |
 | **3.1.6** | Drawings for all components: a detail drawing per subassembly and distinct part from the assembly (numbered from drawing numbering, parts in their own frame, subassemblies with balloons and their own parts list, QTY per assy, auto sheet size, flat-pattern sheets, one drawing with a sheet each, replace, PDF export); Drawing ribbon All parts, New menu, Objects panel right-click, Icarus component_drawings |
