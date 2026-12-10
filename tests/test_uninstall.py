@@ -167,3 +167,30 @@ def test_copies_dialog(tmp_path, monkeypatch):
     assert a not in d.chosen()
     d.select_none()
     assert d.chosen() == [] and "0 selected" in d.count.text()
+
+
+def test_taskbar_icon_and_identity(tmp_path, monkeypatch):
+    import struct
+    import sys
+    from PySide6.QtGui import QGuiApplication, QImage
+    QGuiApplication.instance() or QGuiApplication([])
+    from daedalus import winshell as W
+    p = W.write_ico(tmp_path / "d.ico")
+    b = p.read_bytes()
+    _r, typ, n = struct.unpack("<HHH", b[:6])
+    assert typ == 1 and n == len(W.ICON_SIZES) == 7
+    sizes = []
+    for i in range(n):
+        w, h, _c, _z, _pl, bpp, ln, off = struct.unpack("<BBBBHHII", b[6 + 16 * i:22 + 16 * i])
+        assert b[off:off + 8] == b"\x89PNG\r\n\x1a\n" and bpp == 32 and off + ln <= len(b)
+        sizes.append(w or 256)
+    assert sizes == list(W.ICON_SIZES)
+    assert not QImage(str(p)).isNull()                                         # Qt reads it back
+    assert W._multi_size(p)
+    old = tmp_path / "old.ico"                                                 # a single-size icon is replaced
+    QImage(32, 32, QImage.Format_ARGB32).save(str(old), "ICO")
+    assert not W._multi_size(old)
+    cmd = W.relaunch_command("--only drawing")
+    assert "daedalus" in cmd.lower() and cmd.endswith("--only drawing")
+    if sys.platform != "win32":
+        assert W.set_identity(object()) is False and W.set_app_id() is False

@@ -17,11 +17,14 @@ def main():
     if "--make-icon" in flags:                       # installer: write the logo as an .ico for shortcuts
         from PySide6.QtGui import QGuiApplication
         _app = QGuiApplication(sys.argv[:1])
-        from .ui.splash import logo_pixmap
+        from .winshell import write_ico
         out = sys.argv[sys.argv.index("--make-icon") + 1]
-        ok = logo_pixmap(256).toImage().save(out)
-        print(out if ok else "could not write the icon")
-        sys.exit(0 if ok else 1)
+        try:
+            print(write_ico(out))                    # every size 16…256 px, so the taskbar icon is sharp
+            sys.exit(0)
+        except OSError as e:
+            print(f"could not write the icon: {e}")
+            sys.exit(1)
     cad = next((a for a in ("fusion", "rhino", "inventor", "solidedge") if f"--{a}" in flags),
                "solidworks" if "--sw" in flags else None)
     if cad:                                          # CAD Link (add --demo for a simulated session)
@@ -76,12 +79,8 @@ def main():
         app.setWindowIcon(logo_icon())
     except Exception:  # noqa: BLE001
         pass
-    if sys.platform == "win32":                       # own taskbar group + icon instead of python.exe's
-        try:
-            import ctypes
-            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Daedalus.CAD")
-        except Exception:  # noqa: BLE001
-            pass
+    from .winshell import set_app_id, set_identity      # own taskbar group + logo instead of python.exe's
+    set_app_id()
     splash = _splash(__version__)
 
     def step(msg):
@@ -120,6 +119,7 @@ def main():
         step(f"Opening {MOD.describe(mods)}…")
         w = LiteWindow(mods)
         w.show()
+        set_identity(w)                                  # taskbar logo + pins that start Daedalus again
         if splash is not None:
             splash.finish(w)
         _win["w"] = w
@@ -132,6 +132,7 @@ def main():
     step("Building workspace…")
     w = MainWindow(modules=mods)
     w.show()
+    set_identity(w)                                      # taskbar logo + pins that start Daedalus again
     w.view.start()
     if splash is not None:
         splash.finish(w)
