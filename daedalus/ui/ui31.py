@@ -1179,7 +1179,8 @@ def build(win):
         view_m.addAction("Triad (move / rotate selected)…", lambda: TriadPanel(win).show())
     if tools_m is not None:
         tools_m.addSeparator()
-        tools_m.addAction("Search commands…\tCtrl+Shift+F", lambda: CommandSearch(win).exec())
+        sc = tools_m.addAction("Search commands…", lambda: CommandSearch(win).exec())
+        sc.setShortcut(QKeySequence("Ctrl+K"))                # Ctrl+Shift+F is Select faces
         tools_m.addAction("Customize My tools bar…", lambda: customize_toolbar(win))
         tools_m.addAction("Customize the S shortcut bar…", lambda: customize_shortcut_bar(win))
         tools_m.addAction("Design library", lambda: _library(win))
@@ -1188,7 +1189,6 @@ def build(win):
         tools_m.addAction("Comment…", lambda: comment_dialog(win))
         tools_m.addAction("All comments", lambda: all_comments(win))
         tools_m.addAction("Markups…", lambda: markups_menu(win))
-    QShortcut(QKeySequence("Ctrl+Shift+F"), win, activated=lambda: CommandSearch(win).exec())
     s = QShortcut(QKeySequence("S"), win.view, activated=lambda: shortcut_bar(win))
     s.setContext(Qt.WidgetWithChildrenShortcut)
     win._breadcrumbs = Breadcrumbs(win)

@@ -3,7 +3,10 @@
 Every Daedalus (full app, the light Drawings / DIMS windows, CAD Link) checks the repo in the background at start
 (at most once a day) and offers the update. Channels:
   releases  the newest GitHub Release (or tag) — stable, the default
-  main      every commit pushed to main — for testing
+  beta      the repo's beta branch — test builds before they're released
+  main      every commit pushed to main — development
+A test version can also run side by side (side_by_side): it's unpacked into ~/.daedalus/side-by-side/<channel>
+and started with the same Python, without touching this install.
 Installs that are a git checkout update with `git pull`; zip installs download the new version, and a small helper
 swaps the files in after Daedalus closes (the .venv, your settings and data are untouched; replaced files are kept
 in .update/backup-<version> so you can roll back), installs any new requirements, and restarts Daedalus.
@@ -29,6 +32,8 @@ from . import __version__
 
 DEFAULT_REPO = "ayenn1214/daedalus"
 API = "https://api.github.com"
+CHANNELS = {"releases": "Stable (releases)", "beta": "Beta (test builds)", "main": "Development (every commit)"}
+BRANCHES = {"beta": "beta", "main": "main"}            # channels that follow a branch
 
 
 class UpdateError(RuntimeError):
@@ -85,12 +90,19 @@ def _get(url, token=None, raw=False, timeout=20):
 
 def latest(repo: str = DEFAULT_REPO, channel: str = "releases", token: str | None = None) -> dict:
     """What the repo offers: {version, ref, commit, notes, url, zip}."""
-    if channel == "main":
-        c = _get(f"{API}/repos/{repo}/commits/main", token)
+    if channel in BRANCHES:
+        branch = BRANCHES[channel]
+        try:
+            c = _get(f"{API}/repos/{repo}/commits/{branch}", token)
+        except UpdateError as e:
+            if channel == "beta":
+                raise UpdateError("No beta version has been published yet (the repo has no beta branch)") from e
+            raise
         sha = c["sha"]
         init = _get(f"https://raw.githubusercontent.com/{repo}/{sha}/daedalus/__init__.py", token, raw=True)
         m = re.search(rb'__version__\s*=\s*"([^"]+)"', init)
-        return {"version": m.group(1).decode() if m else "0", "ref": sha, "commit": sha, "channel": "main",
+        return {"version": m.group(1).decode() if m else "0", "ref": sha, "commit": sha, "channel": channel,
+                "branch": branch,
                 "notes": c["commit"]["message"], "url": c.get("html_url", ""),
                 "zip": f"https://codeload.github.com/{repo}/zip/{sha}"}
     try:
@@ -208,7 +220,7 @@ def is_newer(info: dict, cur: dict | None = None) -> bool:
     cur = cur or current()
     if vtuple(info["version"]) > vtuple(cur["version"]):
         return True
-    if info.get("channel") == "main" and info.get("commit") and cur.get("commit"):
+    if info.get("channel") in BRANCHES and info.get("commit") and cur.get("commit"):
         return info["commit"] != cur["commit"] and vtuple(info["version"]) >= vtuple(cur["version"])
     return False
 
@@ -235,7 +247,8 @@ def check(settings=None, force=False, max_age: float = 20 * 3600) -> dict | None
         s.setValue("update/available", json.dumps(info) if is_newer(info) else "")
     if not is_newer(info):
         return None
-    if s is not None and not force and info["version"] == s.value("update/skip") and info.get("channel") != "main":
+    if s is not None and not force and info["version"] == s.value("update/skip") and \
+            info.get("channel") not in BRANCHES:
         return None
     return info
 
@@ -254,20 +267,21 @@ def git_update(info: dict) -> str:
     if git("status", "--porcelain", "--untracked-files=no").strip():
         raise UpdateError("This copy has local changes — commit or discard them first (GitHub Desktop)")
     git("fetch", "--tags", "origin")
-    if info.get("channel") == "main":
-        git("checkout", "main")
-        git("merge", "--ff-only", "origin/main")
+    if info.get("channel") in BRANCHES:
+        br = info.get("branch") or BRANCHES[info["channel"]]
+        git("checkout", br)
+        git("merge", "--ff-only", f"origin/{br}")
     else:
         git("checkout", "--detach", info["ref"])
     return git("rev-parse", "HEAD").strip()
 
 
-def download(info: dict, token: str | None = None, progress=None) -> Path:
-    """Download + unpack the new version into .update/stage-<version>. Returns the staged folder."""
+def download(info: dict, token: str | None = None, progress=None, stage: Path | None = None) -> Path:
+    """Download + unpack the new version into .update/stage-<version> (or stage). Returns the folder."""
     data = _get(info["zip"], token, raw=True, timeout=300)
     if progress:
         progress(len(data))
-    stage = root() / ".update" / f"stage-{info['version']}"
+    stage = Path(stage) if stage else root() / ".update" / f"stage-{info['version']}"
     if stage.exists():
         shutil.rmtree(stage)
     stage.mkdir(parents=True)
@@ -290,6 +304,50 @@ def download(info: dict, token: str | None = None, progress=None) -> Path:
         raise UpdateError("The download doesn't look like Daedalus")
     (stage / ".daedalus-update.json").write_text(json.dumps(info))
     return stage
+
+
+# ------------------------------------------------------------------ test versions side by side
+def side_by_side_dir(channel: str) -> Path:
+    return Path.home() / ".daedalus" / "side-by-side" / channel
+
+
+def side_by_side(info: dict, token: str | None = None) -> Path:
+    """Unpack a test version next to this one (replacing an older copy of that channel). Returns its folder."""
+    folder = side_by_side_dir(info.get("channel") or "beta")
+    stage = download(info, token, stage=folder.with_name(folder.name + ".new"))
+    if folder.exists():
+        shutil.rmtree(folder, ignore_errors=True)
+    stage.rename(folder)
+    return folder
+
+
+def side_by_side_installed(channel: str) -> dict | None:
+    f = side_by_side_dir(channel)
+    meta = f / ".daedalus-update.json"
+    if not (f / "daedalus" / "__init__.py").exists():
+        return None
+    try:
+        info = json.loads(meta.read_text())
+    except (OSError, ValueError):
+        info = {}
+    return {"folder": str(f), "version": info.get("version") or installed_version(f), "channel": channel,
+            "commit": info.get("commit", "")}
+
+
+def side_by_side_command(folder: Path) -> tuple[list[str], dict]:
+    """How to start the copy in folder with this Python: (argv, env). It shares your settings and data."""
+    exe = Path(sys.executable)
+    if sys.platform == "win32" and exe.name.lower() == "python.exe" and (exe.parent / "pythonw.exe").exists():
+        exe = exe.parent / "pythonw.exe"
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(folder) + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    env["DAEDALUS_SIDE_BY_SIDE"] = folder.name
+    return [str(exe), "-m", "daedalus", "--no-update-check"], env
+
+
+def launch_side_by_side(folder: Path, popen=subprocess.Popen):
+    argv, env = side_by_side_command(Path(folder))
+    return popen(argv, cwd=str(folder), env=env)
 
 
 def apply_now(stage: Path, target: Path | None = None, partial: bool = False) -> dict:

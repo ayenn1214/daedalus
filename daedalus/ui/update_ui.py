@@ -2,6 +2,9 @@
 (release notes, update now / skip / later), Help ▸ Check for updates…, roll back."""
 from __future__ import annotations
 
+import os
+import sys
+
 import threading
 
 from PySide6.QtCore import QObject, QSettings, Qt, QTimer, Signal
@@ -46,8 +49,9 @@ def start_auto_check(window):
     """Called once per window at start: quiet background check (at most daily), then again every couple of hours
     while the app stays open; a status-bar button (and a one-line notice) when there's an update."""
     s = settings()
-    if not s.value("update/auto", True, type=bool):
-        return
+    if not s.value("update/auto", True, type=bool) or os.environ.get("DAEDALUS_SIDE_BY_SIDE") \
+            or "--no-update-check" in sys.argv:
+        return                                       # a test copy running side by side never updates itself
     window._update_thread = _in_thread(lambda: U.check(s), lambda r: _offer(window, r))
     if getattr(window, "_update_timer", None) is None:
         t = QTimer(window)
@@ -202,8 +206,8 @@ class UpdateDialog(QDialog):
         row = QHBoxLayout()
         row.addWidget(QLabel("Channel"))
         self.channel = QComboBox()
-        self.channel.addItem("Releases (stable)", "releases")
-        self.channel.addItem("Every commit on main (testing)", "main")
+        for k_, lab_ in U.CHANNELS.items():
+            self.channel.addItem(lab_, k_)
         self.channel.setCurrentIndex(max(0, self.channel.findData(self.s.value("update/channel") or "releases")))
         self.channel.activated.connect(lambda _i: self.s.setValue("update/channel", self.channel.currentData()))
         row.addWidget(self.channel)
@@ -279,3 +283,110 @@ class UpdateDialog(QDialog):
             U.launch_helper(res, self.info, relaunch_args=RS.launch_args())
             RS.hard_quit()
         self._t = _in_thread(lambda: U.download(self.info, token), done)
+
+
+# ------------------------------------------------------------------ channels and test versions
+def set_channel(window, channel: str):
+    """Help ▸ Update channel: remember it and look for that channel's newest version now."""
+    s = settings()
+    if (s.value("update/channel") or "releases") == channel:
+        return
+    s.setValue("update/channel", channel)
+    s.setValue("update/last_check", 0)
+    s.setValue("update/available", "")
+    msg = {"releases": "Stable releases from now on.",
+           "beta": "Beta from now on: test builds, a step ahead of the releases.",
+           "main": "Development from now on: every commit, may be unfinished."}.get(channel, channel)
+    try:
+        window.statusBar().showMessage(f"Update channel: {U.CHANNELS.get(channel, channel)} — {msg}", 8000)
+    except Exception:  # noqa: BLE001
+        pass
+    check_now(window)
+
+
+class SideBySideDialog(QDialog):
+    """Run a test version (beta or development) next to this one, without changing this install."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Try a test version side by side")
+        self.resize(560, 300)
+        v = QVBoxLayout(self)
+        intro = QLabel("Downloads a test version into its own folder and starts it next to this one. This install "
+                       "isn't changed — close the test copy to go back. It uses the same Python packages, your "
+                       "settings and your data, so save your work in this copy first.")
+        intro.setWordWrap(True)
+        v.addWidget(intro)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Version"))
+        self.channel = QComboBox()
+        self.channel.addItem(U.CHANNELS["beta"], "beta")
+        self.channel.addItem(U.CHANNELS["main"], "main")
+        self.channel.currentIndexChanged.connect(lambda *_: self._state())
+        row.addWidget(self.channel, 1)
+        v.addLayout(row)
+        self.status = QLabel("")
+        self.status.setWordWrap(True)
+        v.addWidget(self.status, 1)
+        b = QHBoxLayout()
+        self.fetch = QPushButton("Download newest and start")
+        self.fetch.setDefault(True)
+        self.fetch.clicked.connect(self.download_and_start)
+        self.start = QPushButton("Start the copy I have")
+        self.start.clicked.connect(self.start_existing)
+        close = QPushButton("Close")
+        close.clicked.connect(self.reject)
+        for w in (self.fetch, self.start, close):
+            b.addWidget(w)
+        v.addLayout(b)
+        self._state()
+
+    def chan(self) -> str:
+        return self.channel.currentData()
+
+    def _state(self):
+        have = U.side_by_side_installed(self.chan())
+        self.start.setEnabled(bool(have))
+        self.status.setText(f"You have {self.channel.currentText()} {have['version']} side by side "
+                            f"({have['folder']})." if have else f"No {self.channel.currentText()} copy yet.")
+
+    def download_and_start(self):
+        s = settings()
+        repo = s.value("update/repo") or U.DEFAULT_REPO
+        token = s.value("update/token") or None
+        ch = self.chan()
+        prog = QProgressDialog(f"Downloading {U.CHANNELS[ch]}…", None, 0, 0, self)
+        prog.setWindowModality(Qt.WindowModal)
+        prog.show()
+
+        def work():
+            info = U.latest(repo, ch, token)
+            return info, U.side_by_side(info, token)
+
+        def done(res):
+            prog.close()
+            if isinstance(res, Exception):
+                self.status.setText(f"Couldn't get it: {res}")
+                return
+            info, folder = res
+            self._state()
+            self._launch(folder, info["version"])
+        self._t = _in_thread(work, done)
+
+    def start_existing(self):
+        have = U.side_by_side_installed(self.chan())
+        if have:
+            self._launch(have["folder"], have["version"])
+
+    def _launch(self, folder, version):
+        try:
+            U.launch_side_by_side(folder)
+        except Exception as e:  # noqa: BLE001
+            self.status.setText(f"Couldn't start it: {e}")
+            return
+        self.status.setText(f"Started {self.channel.currentText()} {version} — it opens in its own window "
+                            "(the title says it's a test copy).")
+
+
+def side_by_side_dialog(window):
+    SideBySideDialog(window).exec()

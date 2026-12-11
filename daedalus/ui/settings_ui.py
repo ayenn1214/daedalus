@@ -275,7 +275,7 @@ def sections() -> list[dict]:
          "opts": [
              Opt("update/auto", "Check for updates at start (and every few hours)", "bool", True),
              Opt("update/channel", "Channel", "choice", "releases",
-                 [("releases", "Releases (stable)"), ("main", "Every commit on main (testing)")]),
+                 list(__import__("daedalus.updater", fromlist=["x"]).CHANNELS.items())),
              Opt("update/repo", "Repository", "text", "", help="Blank = ayenn1214/daedalus."),
              Opt("update/token", "GitHub token", "password", "", help="Only for a private repository."),
          ], "extra": _updates_extra, "keys": ["update/skip"]},

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, Qt, QTimer
@@ -361,9 +363,19 @@ class MainWindow(QMainWindow):
 
     def _fill_recent_menu(self, menu):
         menu.clear()
-        rows = self.recent.entries()[:15]
+        seen, rows = set(), []
+        for r in self.recent.entries():                   # one entry per file, newest first
+            k = os.path.normcase(os.path.abspath(r["path"]))
+            if k not in seen:
+                seen.add(k)
+                rows.append(r)
+        rows = rows[:15]
+        names = [r["name"] for r in rows]
         for r in rows:
-            a = menu.addAction(("★ " if r["pinned"] else "") + r["name"])
+            label = r["name"]
+            if names.count(label) > 1:                    # same name, different folders: say which
+                label += f"  —  {Path(r['path']).parent.name or Path(r['path']).parent}"
+            a = menu.addAction(("★ " if r["pinned"] else "") + label)
             a.setToolTip(r["path"])
             a.setEnabled(r["exists"])
             a.triggered.connect(lambda _=False, p=r["path"]: self.open_path(p))
@@ -457,8 +469,6 @@ class MainWindow(QMainWindow):
         self._fill_ribbon = fill
 
         tabs.addTab(tab([
-            ("Doodle", "✍", "Doodle (or photo) → model", self.open_doodle),
-            (None, None, None, None),
             ("Sketch", "✎", "New sketch — choose the plane (origin planes, a face, a reference plane)",
              lambda: self.add("sketch")),
             (None, None, None, None),
@@ -587,7 +597,6 @@ class MainWindow(QMainWindow):
              lambda: self.new_study("topology")),
             ("Design study", "⇶", "Sweep a dimension and compare mass / stress / frequency", self.design_study),
             (None, None, None, None),
-            ("Material", "◈", "Material of the part (used by every study)", self.pick_material),
             ("Run", "▶", "Run the selected study", self.run_study),
         ]), "Simulation")
         tabs.addTab(tab([
@@ -616,8 +625,11 @@ class MainWindow(QMainWindow):
             ("Backplot", "▶", "Back-plot a G-code file (.nc/.tap) in the 3D view with time and distance",
              lambda: self.simulate_gcode()),
             ("Quote", "$", "Shop quote: CNC or sheet/laser, quantity breaks, machine schedule", self.show_quote),
+            ("Nest", "▦", "Laser cut placement: nest sheet parts on raw sheet, optimise the sheet size, cut order, "
+                          "DXF / G-code", self.nest_on_sheet),
             (None, None, None, None),
-            ("Draft", "◿", "Mould/cast draft and undercuts against a pull direction", lambda: self.check("draft")),
+            ("Draft check", "◿", "Mould/cast draft and undercuts against a pull direction",
+             lambda: self.check("draft")),
             ("Thickness", "▤", "Wall thickness (thin walls in red)", lambda: self.check("thickness")),
             ("Overhang", "⛰", "3D-print overhangs that need support", lambda: self.check("overhang")),
             ("Clear", "✕", "Hide the analysis colours", self.clear_check),
@@ -1646,7 +1658,7 @@ class MainWindow(QMainWindow):
         dr_acts = [act(f, "Open 2D drawing (DXF/DWG/SVG)…", self.open_2d), act(f, "Drawings…", self.show_drawings,
                                                                                "Ctrl+D")]
         cir_acts = [act(f, "New circuit (schematic · simulate · PCB)", lambda: self.new_circuit()),
-                    act(f, "Circuits…", lambda: self.show_circuits(), "Ctrl+Shift+E"),
+                    act(f, "Circuits…", lambda: self.show_circuits(), "Ctrl+Alt+E"),
                     act(f, "Open circuit file (.dcircuit)…", lambda: self.open_circuit_file())]
         f.addSeparator()
         act(f, "Standard parts library…", self.show_std_library, "Ctrl+L")
@@ -1654,6 +1666,7 @@ class MainWindow(QMainWindow):
         f.addSeparator()
         inv_acts = [act(f, "Inventory…", self.show_inventory, "Ctrl+Shift+I")]
         act(f, "Quote…", self.show_quote, "Ctrl+Alt+Q")
+        act(f, "Nest on sheet (laser cut placement)…", self.nest_on_sheet)
         act(f, "Simulate G-code file…", lambda: self.simulate_gcode())
         inv_acts.append(act(f, "Send BOM to inventory…", self.send_bom_to_inventory))
         for key, acts in (("drawing", dr_acts), ("inventory", inv_acts), ("circuit", cir_acts)):
@@ -1862,6 +1875,19 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(0, self._tools_menu)
         act(h, "Startup modules…", self.startup_modules)
         act(h, "Check for updates…", lambda: __import__("daedalus.ui.update_ui", fromlist=["x"]).check_now(self))
+        from .. import updater as _U
+        chm = h.addMenu("Update channel")
+        g_ch = _AG(self)
+        cur_ch = self.settings.value("update/channel") or "releases"
+        for k_, lab_ in _U.CHANNELS.items():
+            a_ = chm.addAction(lab_)
+            a_.setCheckable(True)
+            a_.setChecked(k_ == cur_ch)
+            a_.triggered.connect(lambda _=False, k=k_: __import__("daedalus.ui.update_ui", fromlist=["x"])
+                                 .set_channel(self, k))
+            g_ch.addAction(a_)
+        act(h, "Try a test version side by side…", lambda: __import__("daedalus.ui.update_ui", fromlist=["x"])
+            .side_by_side_dialog(self))
         act(h, "Report a bug…", lambda: __import__("daedalus.ui.bug_report", fromlist=["x"]).BugReportDialog(
             self, context={"Area": "3D workspace", "Document": str(getattr(self.doc, "path", "") or "unsaved")},
             inv=self.inventory_page.inv, commit=lambda m: self.inventory_page.commit(m)).exec())
@@ -1885,7 +1911,8 @@ class MainWindow(QMainWindow):
                             f"with Icarus, an AI modelling copilot (local Ollama models or Claude)."))
 
     def _tools_menu(self):
-        """Tools menu (plugins, console, macros, integrations) + the plugins' own commands."""
+        """Tools menu (plugins, console, macros, integrations) + the plugins' own commands, then every menu laid
+        out by menu_layout (related commands together, no duplicates)."""
         try:
             from . import asm31_ui, cfg31_ui, tools_menu, ui31
             asm31_ui.build(self)
@@ -1896,6 +1923,19 @@ class MainWindow(QMainWindow):
             plugins.attach_window(self)
         except Exception as e:  # noqa: BLE001
             self.statusBar().showMessage(f"Tools menu: {e}", 10000)
+        try:
+            from .menu_layout import organise
+            self._menu_report = organise(self)
+        except Exception as e:  # noqa: BLE001
+            self.statusBar().showMessage(f"Menus: {e}", 10000)
+
+    def nest_on_sheet(self):
+        """Laser cut placement: Quote in sheet mode, then the nesting window for the selected / first part."""
+        self.show_quote()
+        qp = self.quote_page
+        if qp.process != "sheet":
+            qp.set_process("sheet")
+        qp.open_nest()
 
     # ----------------------------------------------------------- doc io
     def _doc_changed(self):
@@ -2022,6 +2062,9 @@ class MainWindow(QMainWindow):
         name = self.doc.path.name if self.doc.path else "Untitled"
         from .. import modules as MOD
         part = "" if self.mods >= MOD.ALL else f" · {MOD.describe(self.mods)}"
+        sbs = os.environ.get("DAEDALUS_SIDE_BY_SIDE")
+        if sbs:                                             # a test version running side by side
+            part += f" · TEST COPY ({ {'beta': 'beta', 'main': 'development'}.get(sbs, sbs) } {__version__})"
         self.setWindowTitle(f"{'• ' if self.doc.dirty else ''}{name} — {APP_NAME}{part}")
 
     def pick_material(self, obj=None):
