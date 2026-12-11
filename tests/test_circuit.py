@@ -471,3 +471,43 @@ def test_circuit_module_and_home(qapp, tmp_path):
     assert m2.stack.currentIndex() != m2.CIRCUIT
     m2.doc.dirty = False
     m2.close()
+
+
+def test_icarus_circuit_copilot(qapp):
+    import json
+    from daedalus.ai.tools_circuit import CIRCUIT_SYSTEM, TOOL, CircuitToolExecutor
+    from daedalus.ui.circuit_ui import CircuitPage
+    doc = Document()
+    page = CircuitPage(lambda: doc)
+    page.refresh()
+    ex = CircuitToolExecutor(page, lambda: doc)
+    st = ex.model_state()
+    assert st["open_circuit"] == "Circuit1" and st["parts"] == [] and "circuit" in CIRCUIT_SYSTEM
+    out, err = ex.run("circuit", {"action": "add_part", "kind": "vdc", "x": 0, "y": 0, "value": "5V"})
+    assert not err and len(page.c.parts) == 1 and len(page.undo_stack) == 1           # editor follows, undoable
+    for kind, x, y, val in (("resistor", 8, 2, "220"), ("led_red", 16, 0, None), ("gnd", 0, -6, None)):
+        ex.run("circuit", {"action": "add_part", "kind": kind, "x": x, "y": y, **({"value": val} if val else {})})
+    refs = {p.kind: p.ref for p in page.c.parts}
+    out, err = ex.run("circuit", {"action": "connect", "pairs": [[f"{refs['vdc']}.+", f"{refs['resistor']}.1"],
+                                                                 [f"{refs['resistor']}.2", f"{refs['led_red']}.1"],
+                                                                 [f"{refs['led_red']}.2", f"{refs['gnd']}.1"],
+                                                                 [f"{refs['vdc']}.-", f"{refs['gnd']}.1"]]})
+    assert not err, out
+    n_undo = len(page.undo_stack)
+    out, err = ex.run("circuit", {"action": "simulate", "analysis": "op"})          # read-only: no undo step
+    r = json.loads(out)
+    assert not err and r["ok"] and len(page.undo_stack) == n_undo and page.sch.overlay
+    assert ex.run("circuit", {"action": "get"})[1] is False
+    out, err = ex.run("circuit", {"action": "set_part", "ref": "NOPE", "value": "1k"})
+    assert err
+    wired = len(page.c.wires) + len(page.c.labels)
+    page.undo()                                                                      # ↶ takes back the connect
+    assert len(page.c.wires) + len(page.c.labels) < wired and len(page.c.parts) == 4
+    out, err = ex.run("circuit", {"action": "new", "circuit": "Blinker"})
+    assert not err and page.c.name == "Blinker" and ex.model_state()["circuits"] == ["Circuit1", "Blinker"]
+    assert ex.run("other", {})[1] is True and TOOL["name"] == "circuit"
+    page.toggle_icarus(True)                                                         # the panel in the editor
+    assert page.icarus is not None and page.icarus.isVisibleTo(page) and page.icarus_btn.isChecked()
+    assert page.icarus.custom_tools == [TOOL] and page.icarus.executor is not None
+    page.toggle_icarus(False)
+    assert not page.icarus.isVisibleTo(page)

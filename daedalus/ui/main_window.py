@@ -106,6 +106,7 @@ class MainWindow(QMainWindow):
         self.QUOTE = 6
         from .circuit_ui import CircuitPage
         self.circuit_page = CircuitPage(lambda: self.doc)
+        self.circuit_page.dims_page = lambda: self.inventory_page    # Icarus: DIMS stock / links
         self.circuit_page.closed.connect(lambda: self.stack.setCurrentIndex(0))
         self.circuit_page.status.connect(lambda t: self.statusBar().showMessage(t, 8000))
         self.circuit_page.board_requested.connect(self._circuit_board_added)

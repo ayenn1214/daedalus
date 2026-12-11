@@ -277,3 +277,112 @@ def run(doc, args: dict, dims_page=None) -> str:
     if a in ("add_part", "set_part", "remove_part", "connect", "wire", "label"):
         out["erc"] = [e["message"] for e in c.erc()][:12]
     return J(out)
+
+
+# ---------------------------------------------------------------------------------------------------- Icarus co-pilot
+CIRCUIT_SYSTEM = """You are Icarus, the co-pilot inside the Daedalus circuit maker. You design and check electronic
+circuits with the user — schematic, simulation, PCB and the 3D board — by calling the `circuit` tool. The circuit
+the user has open is the default for every action (leave `circuit` out); the current state comes with each message.
+
+How to work:
+- Look before you change: `get` the circuit (parts, pin positions, nets) unless the state already tells you enough.
+- Use `library` to find part kinds, pin names and default values; don't guess pin names.
+- Place parts on the grid (1 unit = 2.54 mm, y up) with room between them — 6–10 units apart, sources on the left,
+  loads on the right, gnd below. Then `connect` pins by 'REF.pin' (number or name). Every simulated circuit needs a
+  `gnd` part connected to the circuit's 0 V.
+- Values take SI prefixes (330, 4k7, 100n, 2.2u, 1meg). Size parts with real numbers: LED resistor =
+  (Vsupply − Vf) / I with Vf ≈ 2 V red, 3 V blue/white; pick the nearest E12 value and check the power.
+- After editing, run `erc` and fix what it reports. To answer "does it work", `simulate`: op for DC voltages and
+  currents, tran for timing (blinkers, RC, PWM, microcontrollers — tstop in seconds), ac for filters. Quote the
+  numbers you got (V, mA, mW, Hz) and say whether they're within the parts' ratings.
+- Microcontrollers (arduino_uno / arduino_nano): write the sketch with `program` (Arduino C or Python setup()/loop()),
+  then simulate tran long enough to see it run.
+- PCB: `board` (size, track, clearance) → `auto_place` → `autoroute` → `drc`; `optimize_size` for the smallest board
+  that still routes cleanly; `gerbers` to export. `to_3d` / `mount` put the board in the 3D model. `dims_stock`
+  checks parts against the shop's inventory.
+- Each change is one step the user can undo with ↶. Don't delete circuits or remove many parts without asking.
+- Answer briefly: what you built or found, the key numbers, and anything the user should decide.
+"""
+
+CIRCUIT_EXAMPLES = [
+    "Red LED on 5 V with the right resistor for 15 mA — check the current and the resistor's power",
+    "555 astable blinking an LED at about 1 Hz; simulate 3 s and tell me the frequency",
+    "Arduino Uno blinking an LED on D13 every 500 ms — program it and simulate 2 s",
+    "Lay out the PCB as small as possible, route it and run DRC",
+]
+
+
+class CircuitToolExecutor:
+    """Runs the circuit tool for Icarus against the open circuit, and keeps the editor in step (one undo step per
+    change)."""
+
+    READ_ONLY = {"library", "list", "get", "erc", "nets", "bom", "spice", "examples", "simulate", "drc", "faces",
+                 "dims_stock", "gerbers", "export_schematic"}
+
+    def __init__(self, page, doc_fn, dims_page_fn=lambda: None):
+        self.page, self.doc_fn, self.dims_page_fn = page, doc_fn, dims_page_fn
+
+    def model_state(self) -> dict:
+        from ..circuit.model import circuits
+        c = self.page.c
+        try:
+            erc = c.erc()
+        except Exception:  # noqa: BLE001
+            erc = []
+        return {"open_circuit": c.name, "circuits": [x.name for x in circuits(self.doc_fn())],
+                "parts": [f"{p.ref} {p.kind} {p.value or ''} @({p.x:g},{p.y:g})".strip() for p in c.parts][:80],
+                "wires": len(c.wires), "labels": len(c.labels), "erc": [f"{e.get('level', '')} {e.get('ref', '')}: {e.get('message', '')}".strip() if isinstance(e, dict)
+                        else str(e) for e in erc][:12],
+                "board_mm": [c.board.w, c.board.h], "placed_on_pcb": sum(1 for p in c.parts if p.pcb),
+                "tracks": len(c.traces), "tab": self.page.tabs.tabText(self.page.tabs.currentIndex())}
+
+    def run(self, name: str, args: dict) -> tuple[str, bool]:
+        import json as _json
+        from ..circuit.model import get_circuit, put_circuit
+        if name != "circuit":
+            return f"Unknown tool {name} — use the circuit tool", True
+        args = dict(args or {})
+        a = args.get("action")
+        page, doc = self.page, self.doc_fn()
+        if a not in ("library", "list", "new", "examples") and not args.get("circuit"):
+            args["circuit"] = page.c.name
+        put_circuit(doc, page.c)                                   # the tool sees what's on screen
+        before = _json.dumps(page.c.to_dict())
+        try:
+            out = run(doc, args, self.dims_page_fn())
+        except Exception as e:  # noqa: BLE001
+            return f"{type(e).__name__}: {e}", True
+        err = False
+        try:
+            err = _json.loads(out).get("ok") is False if out.strip().startswith("{") else False
+        except ValueError:
+            pass
+        if a == "new":
+            nm = _json.loads(out).get("circuit")
+            page.c = get_circuit(doc, nm)
+            page.refresh()
+        elif a not in self.READ_ONLY and args.get("circuit") == page.c.name:
+            c = get_circuit(doc, page.c.name)
+            if _json.dumps(c.to_dict()) != before:                 # changed: one undo step, editor redrawn
+                page.undo_stack.append(before)
+                page.undo_stack = page.undo_stack[-100:]
+                page.redo_stack.clear()
+                page.c = c
+                page._last = _json.dumps(c.to_dict())
+                page.sch.set_circuit(c)
+                page.pcbv.set_circuit(c)
+                page._sync_board_fields()
+                page.run_erc(quiet=True)
+                page.sch.update()
+                page._status(f"Icarus: {a}")
+        elif a == "delete":
+            page.refresh()
+        if a == "simulate" and not err:
+            try:
+                r = _json.loads(out)
+                if r.get("op", {}).get("v"):
+                    page.sch.overlay = r["op"]["v"]                # voltages on the schematic
+                    page.sch.update()
+            except ValueError:
+                pass
+        return out, err

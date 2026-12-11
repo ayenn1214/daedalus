@@ -997,9 +997,20 @@ class CircuitPage(QWidget):
         self.hint = QLabel()
         self.hint.setStyleSheet("color:gray")
         h.addWidget(self.hint)
+        self.icarus_btn = QToolButton()
+        self.icarus_btn.setText("Icarus")
+        self.icarus_btn.setCheckable(True)
+        self.icarus_btn.setToolTip("Icarus co-pilot: describe a circuit and it builds, checks and simulates it — "
+                                   "or lays out and routes the PCB (Ctrl+I)")
+        self.icarus_btn.clicked.connect(self.toggle_icarus)
+        h.addWidget(self.icarus_btn)
         v.addWidget(bar)
+        self.icarus = None
+        self.dims_page = lambda: None                   # set by the main window: DIMS for stock / linking
         self.tabs = QTabWidget()
-        v.addWidget(self.tabs, 1)
+        self.split = QSplitter(Qt.Horizontal)
+        self.split.addWidget(self.tabs)
+        v.addWidget(self.split, 1)
         self.tabs.addTab(self._schematic_tab(), "Schematic")
         self.sim = SimPanel(self)
         self.sim.status.connect(self._status)
@@ -1009,6 +1020,7 @@ class CircuitPage(QWidget):
         self.tabs.currentChanged.connect(self._tab_changed)
         QShortcut(QKeySequence.Undo, self, self.undo)
         QShortcut(QKeySequence.Redo, self, self.redo)
+        QShortcut(QKeySequence("Ctrl+I"), self, lambda: self.toggle_icarus())
 
     # ------------------------------------------------------------ tabs
     def _schematic_tab(self):
@@ -1138,6 +1150,28 @@ class CircuitPage(QWidget):
             self.sch.update()
 
     # ------------------------------------------------------------ circuit list
+    # ------------------------------------------------------------ Icarus co-pilot
+    def toggle_icarus(self, on=None):
+        if on is None or not isinstance(on, bool):
+            on = self.icarus is None or not self.icarus.isVisible()
+        if on and self.icarus is None:
+            from ..ai.tools_circuit import CIRCUIT_EXAMPLES, CIRCUIT_SYSTEM, TOOL, CircuitToolExecutor
+            from .copilot_panel import CopilotPanel
+            ex = CircuitToolExecutor(self, self._doc, lambda: self.dims_page())
+            self.icarus = CopilotPanel(None, executor=ex, tools=[TOOL], system=CIRCUIT_SYSTEM,
+                                       examples=CIRCUIT_EXAMPLES,
+                                       welcome=("Design a circuit with Icarus",
+                                                "Icarus ({who}) builds the schematic, sizes the parts, checks it "
+                                                "(ERC + simulation) and lays out the PCB — each change can be "
+                                                "undone with ↶. Try one:"))
+            self.icarus.setMinimumWidth(320)
+            self.split.addWidget(self.icarus)
+            tot = max(self.split.width(), 1200)
+            self.split.setSizes([tot - 420, 420])
+        if self.icarus is not None:
+            self.icarus.setVisible(on)
+        self.icarus_btn.setChecked(on)
+
     def refresh(self):
         doc = self._doc()
         names = [c.name for c in circuits(doc)]
