@@ -33,6 +33,10 @@ class Recent:
 
     def __init__(self, settings):
         self.s = settings
+        try:
+            self.drop_temp()
+        except Exception:  # noqa: BLE001
+            pass
 
     def _get(self, key) -> list[str]:
         v = self.s.value(key, [], type=list) or []
@@ -59,6 +63,27 @@ class Recent:
         self.s.setValue("recent_files", [r for r in self.files() if r in pins])
         if not keep_pinned:
             self.s.setValue("recent_pinned", [])
+
+    def remove_missing(self) -> int:
+        """Forget recent files that no longer exist (pinned ones stay). Returns how many went."""
+        pins = {_norm(p) for p in self.pinned()}
+        keep = [r for r in self.files() if _norm(r) in pins or Path(r).exists()]
+        n = len(self.files()) - len(keep)
+        if n:
+            self.s.setValue("recent_files", keep)
+        return n
+
+    def drop_temp(self) -> int:
+        """Forget files from the system temp folder that are gone — throwaway files, never worth a card."""
+        import tempfile
+        tmp = os.path.normcase(os.path.abspath(tempfile.gettempdir()))
+        pins = {_norm(p) for p in self.pinned()}
+        keep = [r for r in self.files() if _norm(r) in pins or Path(r).exists()
+                or not os.path.normcase(os.path.abspath(r)).startswith(tmp)]
+        n = len(self.files()) - len(keep)
+        if n:
+            self.s.setValue("recent_files", keep)
+        return n
 
     def is_pinned(self, path) -> bool:
         return _norm(path) in {_norm(p) for p in self.pinned()}

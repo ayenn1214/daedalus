@@ -83,7 +83,7 @@ def test_recent_menu_deduplicated(win, tmp_path):
     try:
         m = QMenu()
         win._fill_recent_menu(m)
-        files = [a.text() for a in m.actions() if not a.isSeparator()][:-2]
+        files = [a.text() for a in m.actions() if not a.isSeparator()][:-3]
         assert len(files) == 2 and files[0] != files[1]      # same name, different folders → told apart
     finally:
         win.recent.entries = old
@@ -137,3 +137,26 @@ def test_side_by_side_dialog_and_channel(win, monkeypatch, tmp_path):
     update_ui.set_channel(win, "beta")
     assert win.settings.value("update/channel") == "beta"
     update_ui.set_channel(win, "releases")
+
+
+def test_recent_remove_missing_and_temp(tmp_path):
+    from PySide6.QtCore import QSettings
+    from daedalus.ui.recent import Recent
+    import tempfile
+    s = QSettings(str(tmp_path / "r.ini"), QSettings.IniFormat)
+    keep = tmp_path / "keep.daedalus"
+    keep.write_text("{}")
+    gone = Path("/nonexistent-daedalus-dir/gone.daedalus")
+    pinned_gone = Path("/nonexistent-daedalus-dir/pinned.daedalus")
+    tmp_gone = Path(tempfile.gettempdir()) / "daedalus-test-gone-xyz.daedalus"
+    s.setValue("recent_files", [str(keep), str(gone), str(pinned_gone), str(tmp_gone)])
+    s.setValue("recent_pinned", [str(pinned_gone)])
+    r = Recent(s)                                        # temp files that are gone drop on load
+    assert str(tmp_gone) not in r.files()
+    assert r.remove_missing() == 1
+    assert r.files() == [str(keep), str(pinned_gone)]
+
+
+def test_manufacture_check_names(win):
+    names = {b[0] for _sa, w in win._ribbon_pages for b in w._spec if b and b[0]}
+    assert {"Draft angle", "Wall thickness", "Clear analysis"} <= names and "Draft check" not in names

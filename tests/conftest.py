@@ -6,7 +6,14 @@ status. Set DAEDALUS_TEST_HARD_EXIT=0 to shut down the normal way."""
 import os
 import sys
 
+import tempfile
+
 import pytest
+
+# Keep the tests' recent files, window layout and preferences out of the real Qt settings (Linux / macOS read
+# XDG_CONFIG_HOME; set before Qt starts). Recent-file cards from test runs used to fill the Home screen.
+if "DAEDALUS_TEST_REAL_SETTINGS" not in os.environ:
+    os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp(prefix="daedalus-test-config-")
 
 _status = [0]
 

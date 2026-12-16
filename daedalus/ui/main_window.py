@@ -383,6 +383,7 @@ class MainWindow(QMainWindow):
             menu.addAction("(none)").setEnabled(False)
         menu.addSeparator()
         menu.addAction("Home screen…", self.show_home)
+        menu.addAction("Remove missing files", self.recent.remove_missing)
         menu.addAction("Clear list", lambda: self.recent.clear(keep_pinned=True))
 
     # --------------------------------------------------------- toolbelt
@@ -628,11 +629,11 @@ class MainWindow(QMainWindow):
             ("Nest", "▦", "Laser cut placement: nest sheet parts on raw sheet, optimise the sheet size, cut order, "
                           "DXF / G-code", self.nest_on_sheet),
             (None, None, None, None),
-            ("Draft check", "◿", "Mould/cast draft and undercuts against a pull direction",
+            ("Draft angle", "◿", "Draft angle: mould/cast draft and undercuts against a pull direction",
              lambda: self.check("draft")),
-            ("Thickness", "▤", "Wall thickness (thin walls in red)", lambda: self.check("thickness")),
+            ("Wall thickness", "▤", "Wall thickness (thin walls in red)", lambda: self.check("thickness")),
             ("Overhang", "⛰", "3D-print overhangs that need support", lambda: self.check("overhang")),
-            ("Clear", "✕", "Hide the analysis colours", self.clear_check),
+            ("Clear analysis", "✕", "Hide the analysis colours", self.clear_check),
         ]), "Manufacture")
         tabs.addTab(tab([
             ("Drawing", "📐", "New drawing: standard views, dimensions, title block", self.new_drawing),

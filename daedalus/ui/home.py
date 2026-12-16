@@ -317,6 +317,11 @@ class HomePage(QWidget):
         self.tip = QLabel()
         self.tip.setObjectName("hint")
         bottom.addWidget(self.tip, 1)
+        missing = QPushButton("Remove missing")
+        missing.setObjectName("homebtn")
+        missing.setToolTip("Forget recent files that were moved or deleted (pinned ones stay)")
+        missing.clicked.connect(self._remove_missing)
+        bottom.addWidget(missing)
         clear = QPushButton("Clear list")
         clear.setObjectName("homebtn")
         clear.setToolTip("Forget recent files (pinned ones stay)")
@@ -392,6 +397,10 @@ class HomePage(QWidget):
         r = it.data(Qt.UserRole) or {}
         if r.get("exists"):
             self.open_requested.emit(r["path"])
+
+    def _remove_missing(self):
+        self.recent.remove_missing()
+        self.refresh()
 
     def _clear(self):
         self.recent.clear(keep_pinned=True)
