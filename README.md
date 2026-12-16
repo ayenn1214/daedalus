@@ -9,7 +9,7 @@
 with an AI engineer built in.
 </p>
 
-<p align="center"><b>v3.2.1</b> · Windows (also runs on Linux/macOS) · <a href="#version-history">Version history</a></p>
+<p align="center"><b>v3.2.2</b> · Windows (also runs on Linux/macOS) · <a href="#version-history">Version history</a></p>
 
 <p align="center">
 <a href="https://github.com/ayenn1214/daedalus/releases/latest"><img src="https://img.shields.io/github/v/release/ayenn1214/daedalus?label=download&color=0B3B36" alt="Latest release"></a>
@@ -171,6 +171,7 @@ SolidWorks code, icons, assets or trade dress are used — don't add any.
 
 | Version | Highlights |
 |---|---|
+| **3.2.2** | Bin labels: every inch part in blue (UNC, UNF and washers alike), metric in red · Pick which bins to print — Print ticks, filter by serial / rack / part, Tick / Untick shown, what's in each bin; Label button on each bin in Locations · Bin sections read B, M, F top to bottom on labels, Locations, binning list, bin pickers and DIMS Mobile |
 | **3.2.1** | Bin labels redesigned: small QR in the bottom right, size × length large and bold, F: / M: / B: lines (front, middle, back) on every bin label at one text size, 10 blank circles to mark by hand, metric in red and inch-only parts in blue, SAE dropped · Label border per bin · W bins: bordered bins out of the numbering with their own W number (A2-W01) · Bin sections shown as F / M / B everywhere (stored a / b / c unchanged) · Home and Open Recent: Remove missing · Manufacture checks renamed Draft angle / Wall thickness / Clear analysis |
 | **3.2.0** | Laser nesting: sheet cut profiles from the flat pattern, true-shape placement on raw sheet (DIMS stock or standard sizes), sheet-size optimisation, remnant, cut order with lead-ins, DXF / G-code, use stock · Circuits: Icarus co-pilot (Ctrl+I) builds, wires and simulates the open circuit · New Modules menu; duplicates removed from menus and toolbar; Open Recent de-duplicated · Help ▸ Update channel (Stable / Beta / Development) and Try a test version side by side · Shortcuts: Circuits Ctrl+Alt+E, Search commands Ctrl+K |
 | **3.1.9** | Raw material in DIMS (Settings toggle; Raw Material part type with form, material, grade, stock size, unit lb/kg/ft/in/m/mm/sheet/pc) used by Quote: needed, on hand, left after, short, cost, price from stock, use from inventory · Windows taskbar shows the Daedalus logo (window identity, relaunch for pins, multi-size .ico) |
