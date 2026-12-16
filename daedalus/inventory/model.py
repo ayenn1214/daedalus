@@ -320,6 +320,7 @@ def bin_positions(size_id):
 
 # Bin sections: stored as a / b / c (in part locationIds, 'id::a'), shown as F / M / B — front, middle, back.
 SECTIONS = "abc"
+SECTION_ORDER = "cba"                                     # how the bin reads, top to bottom: B, M, F
 SECTION_LABEL = {"a": "F", "b": "M", "c": "B"}
 SECTION_NAME = {"a": "Front", "b": "Middle", "c": "Back"}
 
@@ -1170,7 +1171,7 @@ class Inventory:
         for loc in self.sorted_locations():
             base = self.location_label(loc) + (" 🔒" if loc.get("locked") else "")
             if loc.get("sections"):
-                opts += [(f"{loc['id']}::{c}", f"{base}.{sec_label(c)}") for c in SECTIONS]
+                opts += [(f"{loc['id']}::{c}", f"{base}.{sec_label(c)}") for c in SECTION_ORDER]
             else:
                 opts.append((loc["id"], base))
         return opts

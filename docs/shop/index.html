@@ -1005,7 +1005,7 @@ function printBinning() {
 const BIN_SIZES = [{id: 'small', label: 'Small bin (3 × 9 × 4.5")', maxPos: 12}, {id: 'large', label: 'Large bin (6 × 9 × 4.5")', maxPos: 6}];
 const sizeLabel = s => (BIN_SIZES.find(b => b.id === s) || {}).label || s || '';
 function binOptions(cur) {                    // every bin (and its F/M/B sections) for a select
-  return sortedLocs().filter(l => !l.locked || binKey(cur) === l.id).flatMap(l => (l.sections ? ['', 'a', 'b', 'c'] : ['']).map(sec => { const v = sec ? l.id + '::' + sec : l.id;
+  return sortedLocs().filter(l => !l.locked || binKey(cur) === l.id).flatMap(l => (l.sections ? ['', 'c', 'b', 'a'] : ['']).map(sec => { const v = sec ? l.id + '::' + sec : l.id;
     return `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(locLabel(v))}</option>`; })).join('');
 }
 function binFormSheet(l) {

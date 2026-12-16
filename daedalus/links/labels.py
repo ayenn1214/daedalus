@@ -215,12 +215,12 @@ def bin_label(inv, loc) -> dict:
     # sectioned bin fills them by section, any other bin in order. An empty slot shows —; parts past three follow.
     if loc.get("sections"):
         slots = {sec: [p for p in ordered if str(p.get("locationId") or "").partition("::")[2] == sec]
-                 for sec in "abc"}
+                 for sec in M.SECTION_ORDER}
         extra = [p for p in ordered if not str(p.get("locationId") or "").partition("::")[2]]
     else:
-        slots = {sec: ordered[i:i + 1] for i, sec in enumerate("abc")}
+        slots = {sec: ordered[i:i + 1] for i, sec in enumerate(M.SECTION_ORDER)}   # top line first
         extra = ordered[3:]
-    for sec in "abc":
+    for sec in M.SECTION_ORDER:                           # B, M, F top to bottom, as the bin reads
         sl = M.sec_label(sec)
         items += [f"{sl}:  {nm(p)}" for p in slots[sec]] or [f"{sl}:  —"]
         item_fams += [thread_family(p) for p in slots[sec]] or [None]

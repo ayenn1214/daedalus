@@ -48,7 +48,7 @@ class AssignToBinDialog(QDialog):
         top = QHBoxLayout()
         self.section = QComboBox()
         if loc.get("sections"):
-            for c in M.SECTIONS:
+            for c in M.SECTION_ORDER:
                 self.section.addItem(f"{M.sec_label(c)} — {M.SECTION_NAME[c]}", c)
             if section:
                 self.section.setCurrentIndex(max(0, self.section.findData(section)))

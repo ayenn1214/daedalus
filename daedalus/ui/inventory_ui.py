@@ -2009,7 +2009,7 @@ class InventoryPage(QWidget):
                 if l.get("sections"):
                     assigned = "\n".join(f".{M.sec_label(c)}: " + (", ".join(p["name"] for p in inv.parts_at(l["id"], c))
                                                                      or "Empty")
-                                         for c in "abc")
+                                         for c in M.SECTION_ORDER)
                 else:
                     assigned = ", ".join(p["name"] for p in inv.parts_at(l["id"])) or "Empty"
                 lk = bool(l.get("locked"))
