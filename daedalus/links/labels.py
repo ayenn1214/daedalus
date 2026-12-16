@@ -195,7 +195,7 @@ def part_label(inv, p) -> dict:
 
 
 def bin_label(inv, loc) -> dict:
-    """Bin label: the bin, its notes and the name of every part in it (.a / .b / .c for sectioned bins)."""
+    """Bin label: the bin and every part in it on three lines, .F / .M / .B (front, middle, back)."""
     from ..inventory import model as M
     from ..inventory.model import bin_serial
     # title: the bin serial first (A2-03 / A2-W01), then where it is — a custom bin name stays as it is
@@ -211,8 +211,8 @@ def bin_label(inv, loc) -> dict:
     nm = fastener_text
     ordered = sorted(here, key=key)
     item_fams = []
-    # Every bin label has the same three slots, .a / .b / .c: a sectioned bin fills them by section, any other bin
-    # in order (first part .a, then .b, .c). An empty slot shows —; parts past three follow on their own lines.
+    # Every bin label has the same three slots, .F / .M / .B (front, middle, back — stored as sections a / b / c): a
+    # sectioned bin fills them by section, any other bin in order. An empty slot shows —; parts past three follow.
     if loc.get("sections"):
         slots = {sec: [p for p in ordered if str(p.get("locationId") or "").partition("::")[2] == sec]
                  for sec in "abc"}
@@ -221,7 +221,8 @@ def bin_label(inv, loc) -> dict:
         slots = {sec: ordered[i:i + 1] for i, sec in enumerate("abc")}
         extra = ordered[3:]
     for sec in "abc":
-        items += [f".{sec}  {nm(p)}" for p in slots[sec]] or [f".{sec}  —"]
+        sl = M.sec_label(sec)
+        items += [f".{sl}  {nm(p)}" for p in slots[sec]] or [f".{sl}  —"]
         item_fams += [thread_family(p) for p in slots[sec]] or [None]
     items += [f"    {nm(p)}" for p in extra]
     item_fams += [thread_family(p) for p in extra]
@@ -352,7 +353,7 @@ def send_raw(address: str, data: bytes, timeout: float = 10.0, connect=socket.cr
 # ------------------------------------------------------------------ drawn labels (driver printers, PDF)
 def paint(painter, label: dict, w_px: float, h_px: float):
     """Draw a label with a QPainter into a w×h pixel box: the title across the top, a small QR code in the bottom
-    right corner, and — on bin labels — the .a / .b / .c lines with each part's key info (size × length) large and
+    right corner, and — on bin labels — the .F / .M / .B lines with each part's key info (size × length) large and
     bold, coloured by thread family (red metric, blue inch, green UNC, orange UNF). Borders are black."""
     from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPen
@@ -447,15 +448,15 @@ def paint(painter, label: dict, w_px: float, h_px: float):
             tw = lane(yy, yy + ls * 0.8)
             more = i == len(shown) - 1 and len(shown) < len(items)       # the '+N more' line
             ff = FAMILIES.get((ifams[i] if i < len(ifams) and not more else None) or "")
-            sm = re.match(r"^(\.[abc]|\s{4})\s*", k) if fixed else None
+            sm = re.match(r"^(\.[FMB]|\s{4})\s*", k) if fixed else None
             x0 = x
-            if sm:                                        # the slot (.a / .b / .c) in black, a fixed width
+            if sm:                                        # the slot (.F / .M / .B) in black, a fixed width
                 fp = QFont(fr)
                 fp.setPixelSize(fb.pixelSize())
                 painter.setPen(QColor("black"))
                 painter.setFont(fp)
                 painter.drawText(QRectF(x, yy, tw, ls), int(Qt.AlignLeft | Qt.AlignVCenter), sm.group(1).strip())
-                x0 = x + QFontMetricsF(fp).horizontalAdvance(".b") + fb.pixelSize() * 0.3
+                x0 = x + QFontMetricsF(fp).horizontalAdvance(".M") + fb.pixelSize() * 0.3
                 k = k[sm.end():]
             w0 = x + tw - x0
             painter.setPen(QColor(ff[1]) if ff else QColor("black"))

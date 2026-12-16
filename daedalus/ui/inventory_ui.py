@@ -2007,7 +2007,8 @@ class InventoryPage(QWidget):
             for l in locs:
                 size = next((b["label"] for b in M.BIN_SIZES if b["id"] == l.get("binSize")), "")
                 if l.get("sections"):
-                    assigned = "\n".join(f".{c}: " + (", ".join(p["name"] for p in inv.parts_at(l["id"], c)) or "Empty")
+                    assigned = "\n".join(f".{M.sec_label(c)}: " + (", ".join(p["name"] for p in inv.parts_at(l["id"], c))
+                                                                     or "Empty")
                                          for c in "abc")
                 else:
                     assigned = ", ".join(p["name"] for p in inv.parts_at(l["id"])) or "Empty"

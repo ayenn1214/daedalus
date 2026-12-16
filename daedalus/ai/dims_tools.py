@@ -447,7 +447,8 @@ class DimsToolExecutor:
             loc = self.inv.location(lid)
             serial = M.bin_serial(loc).lower()
             sec = lid.split("::")[1] if "::" in lid else ""
-            if ref in (lab.lower(), serial + (f".{sec}" if sec else ""), lid.lower()):
+            if ref in (lab.lower(), serial + (f".{M.sec_label(sec).lower()}" if sec else ""), lid.lower(),
+                       serial + (f".{sec}" if sec else "")):
                 return lid
         raise LookupError(f"No bin '{ref}' — use a label like 'Rack A · Shelf 2 · Bin 3', 'A2-03' or 'A2-W01'")
 

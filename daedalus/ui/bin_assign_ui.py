@@ -48,8 +48,8 @@ class AssignToBinDialog(QDialog):
         top = QHBoxLayout()
         self.section = QComboBox()
         if loc.get("sections"):
-            for c in "abc":
-                self.section.addItem(f"Section {c}", c)
+            for c in M.SECTIONS:
+                self.section.addItem(f"{M.sec_label(c)} — {M.SECTION_NAME[c]}", c)
             if section:
                 self.section.setCurrentIndex(max(0, self.section.findData(section)))
             top.addWidget(QLabel("Put in"))

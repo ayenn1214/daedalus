@@ -318,6 +318,34 @@ def bin_positions(size_id):
     return list(range(1, (size["maxPos"] if size else 12) + 1))
 
 
+# Bin sections: stored as a / b / c (in part locationIds, 'id::a'), shown as F / M / B — front, middle, back.
+SECTIONS = "abc"
+SECTION_LABEL = {"a": "F", "b": "M", "c": "B"}
+SECTION_NAME = {"a": "Front", "b": "Middle", "c": "Back"}
+
+
+def sec_label(sec) -> str:
+    """a → F, b → M, c → B (anything else as it is)."""
+    return SECTION_LABEL.get(str(sec or "").lower(), str(sec or ""))
+
+
+def parse_section(text) -> str | None:
+    """F / M / B (capitals), Front / Middle / Back or the stored a / b / c → a / b / c; None if it isn't one.
+    Capital B is Back; lower-case b is the stored middle section (older exports)."""
+    t = str(text or "").strip().lstrip(".")
+    if not t:
+        return None
+    if t in "FMB" and len(t) == 1:                        # capitals are the shown letters: B is Back
+        return {"F": "a", "M": "b", "B": "c"}[t]
+    if t in SECTIONS and len(t) == 1:                     # lower case is the stored id: b is the middle
+        return t
+    low = t.lower()
+    for k in SECTIONS:
+        if low in (SECTION_LABEL[k].lower(), SECTION_NAME[k].lower()):
+            return k
+    return None
+
+
 def generate_bin_serial(rack, shelf, pos, w: int | None = None) -> str:
     """A2-03 for rack A, shelf 2, bin 3; A2-W01 for the first W bin (out of sequence) on that shelf."""
     letter = re.sub(r"^Rack\s*", "", rack or "", flags=re.I).strip() or "X"
@@ -1135,14 +1163,14 @@ class Inventory:
         loc = self.location(base)
         if not loc:
             return ""
-        return f"{self.location_label(loc)}.{section}" if section else self.location_label(loc)
+        return f"{self.location_label(loc)}.{sec_label(section)}" if section else self.location_label(loc)
 
     def location_options(self):
         opts = []
         for loc in self.sorted_locations():
             base = self.location_label(loc) + (" 🔒" if loc.get("locked") else "")
             if loc.get("sections"):
-                opts += [(f"{loc['id']}::{c}", f"{base}.{c}") for c in "abc"]
+                opts += [(f"{loc['id']}::{c}", f"{base}.{sec_label(c)}") for c in SECTIONS]
             else:
                 opts.append((loc["id"], base))
         return opts
@@ -1230,10 +1258,13 @@ class Inventory:
             loc = self.location(base)
             if loc is None:
                 raise ValueError(f"No bin location {loc_id}")
-            if sec and sec not in ("a", "b", "c"):
-                raise ValueError(f"No section {sec} (a, b or c)")
+            if sec and parse_section(sec) is None:
+                raise ValueError(f"No section {sec} (F front, M middle or B back)")
+            if sec:
+                sec = parse_section(sec)
+                loc_id = f"{base}::{sec}"
             if loc.get("sections") and not sec:
-                raise ValueError(f"{self.location_label(loc)} has sections — pick a, b or c")
+                raise ValueError(f"{self.location_label(loc)} has sections — pick F (front), M (middle) or B (back)")
             if sec and not loc.get("sections"):
                 raise ValueError(f"{self.location_label(loc)} has no sections")
         n = 0
@@ -1307,7 +1338,7 @@ class Inventory:
             r["Shelf"] = loc.get("shelf") if loc else ""
             r["Bin Size"] = loc.get("binSize") if loc else ""
             r["Bin Position"] = loc.get("binPosition") if loc else ""
-            r["Bin Section"] = p["locationId"].split("::")[1] if "::" in (p.get("locationId") or "") else ""
+            r["Bin Section"] = sec_label(p["locationId"].split("::")[1]) if "::" in (p.get("locationId") or "") else ""
             r["Weldment"] = "Yes" if p.get("isWeldment") else ""
             r["Revision"] = p.get("revision") or ""
             r["CAD File"] = p.get("cadFile") or ""
@@ -1375,10 +1406,10 @@ class Inventory:
                 allocs = e.get("projectAllocations") or []
             rack, shelf = str(g(r, "Rack")).strip(), str(g(r, "Shelf")).strip()
             bsize, bpos = str(g(r, "Bin Size")).strip(), str(g(r, "Bin Position")).strip()
-            bsec = str(g(r, "Bin Section")).strip().lower()
+            bsec = parse_section(g(r, "Bin Section"))
             if rack and shelf and bpos:
                 lid = self.find_or_create_location(rack, shelf, bsize, bpos)
-                if lid and bsec in ("a", "b", "c"):
+                if lid and bsec:
                     if not self.location(lid).get("locked"):
                         self.location(lid)["sections"] = True
                     lid = f"{lid}::{bsec}"

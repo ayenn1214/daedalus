@@ -992,7 +992,7 @@ class LocationDialog(_Base):
         gen.clicked.connect(lambda: self.name.setText(self.serial()))
         nm.addWidget(self.name)
         nm.addWidget(gen)
-        self.sections = QCheckBox("Split into 3 sections (.a / .b / .c), each its own location")
+        self.sections = QCheckBox("Split into 3 sections (.F front / .M middle / .B back), each its own location")
         self.sections.setChecked(bool(l.get("sections")))
         self.border = QCheckBox("Border on its label")
         self.border.setToolTip("Bin labels for this bin print with a frame around the edge")

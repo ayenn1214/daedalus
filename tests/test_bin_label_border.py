@@ -110,8 +110,20 @@ def test_bin_label_slots():
     from daedalus.links import labels as L
     inv = M.Inventory()
     inv.locations = [{"id": "x", "rack": "Rack A", "shelf": 2, "binPosition": 7}]
-    assert L.bin_label(inv, inv.locations[0])["items"] == [".a  —", ".b  —", ".c  —"]
+    assert L.bin_label(inv, inv.locations[0])["items"] == [".F  —", ".M  —", ".B  —"]
     inv.parts = [{"id": str(i), "name": n, "locationId": "x"} for i, n in enumerate(["P1", "P2", "P3", "P4"])]
     lab = L.bin_label(inv, inv.locations[0])
-    assert lab["items"] == [".a  P1", ".b  P2", ".c  P3", "    P4"] and lab["title"].startswith("A2-07")
+    assert lab["items"] == [".F  P1", ".M  P2", ".B  P3", "    P4"] and lab["title"].startswith("A2-07")
     assert L.thread_family({"name": "x"}) is None and len(lab["item_families"]) == 4
+
+
+def test_sections_front_middle_back():
+    from daedalus.inventory import model as M
+    assert [M.parse_section(x) for x in ("F", "M", "B", "a", "b", "c", "Front", "back", ".M", "x")] == \
+        ["a", "b", "c", "a", "b", "c", "a", "c", "b", None]
+    inv = M.Inventory()
+    inv.locations = [{"id": "s", "rack": "Rack A", "shelf": 1, "binPosition": 2, "sections": True}]
+    inv.parts = [{"id": "p", "name": "NUT"}]
+    inv.assign_bin(["p"], "s::B")                           # B is back → stored as c
+    assert inv.parts[0]["locationId"] == "s::c" and inv.location_label_for("s::c").endswith(".B")
+    assert [lab for _, lab in inv.location_options()][-1].endswith(".B")

@@ -10,7 +10,7 @@ import os
 import re
 from pathlib import Path
 
-from .model import TYPE_LABEL, Inventory, bin_serial, num, parse_date, today
+from .model import TYPE_LABEL, Inventory, bin_serial, num, parse_date, sec_label, today
 
 
 # ------------------------------------------------------------------ periods
@@ -315,15 +315,15 @@ def binning_rows(inv: Inventory, rack: str | None = None, include_empty: bool = 
             parts = inv.parts_at(loc["id"], sec)
             if low_only:
                 parts = [p for p in parts if num(p.get("currentStock")) <= num(p.get("reorderPoint"))]
-            label = Inventory.location_label(loc) + (f".{sec}" if sec else "")
+            label = Inventory.location_label(loc) + (f".{sec_label(sec)}" if sec else "")
             if not parts:
                 if include_empty and not low_only:
-                    rows.append({"Bin": serial + (f".{sec}" if sec else ""), "Location": label, "Part": "",
+                    rows.append({"Bin": serial + (f".{sec_label(sec)}" if sec else ""), "Location": label, "Part": "",
                                  "Part Number": "", "Size": "", "On Hand": "", "Unit": "", "Reorder Pt": "",
                                  "Count": ""})
                 continue
             for p in sorted(parts, key=lambda p: p["name"].lower()):
-                rows.append({"Bin": serial + (f".{sec}" if sec else ""), "Location": label, "Part": p["name"]
+                rows.append({"Bin": serial + (f".{sec_label(sec)}" if sec else ""), "Location": label, "Part": p["name"]
                              + ("  (discontinued)" if is_discontinued(p) else ""),
                              "Part Number": p.get("partNumber") or "",
                              "Size": " ".join(x for x in (p.get("size"), p.get("length")) if x),

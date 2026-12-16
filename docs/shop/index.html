@@ -365,11 +365,13 @@ const isWeld = p => !!(p && p.isWeldment);
 const TYPE = {fastener: 'Fastener', purchased: 'Purchased', manufactured: 'MFG', material: 'Raw material'};
 const PROD = ['Not Started', 'In Fab', 'In Finishing', 'Complete', 'Cancelled'];
 const OPEN_PO = ['Ordered', 'Partial', 'Shipped', 'Backordered'];
+const SEC = {a: 'F', b: 'M', c: 'B'}, SEC_NAME = {a: 'Front', b: 'Middle', c: 'Back'};   // stored a/b/c, shown F/M/B
+const secLabel = s => SEC[s] || s || '';
 function locLabel(id) {
   if (!id) return '';
   const [base, section] = String(id).split('::'); const l = D.locations.get(base); if (!l) return '';
   const name = l.name || `${l.rack} · Shelf ${l.shelf} · ` + (l.wBin ? 'W' + String(num(l.wNumber) || 1).padStart(2, '0') : `Bin ${l.binPosition}`);
-  return section ? `${name}.${section}` : name;
+  return section ? `${name}.${secLabel(section)}` : name;
 }
 function quality(p) { if (!p) return 'common'; if (p.isWeldment || p.isAssembly) return 'epic';
   return {manufactured: 'rare', purchased: 'uncommon', fastener: 'common'}[p.type] || 'common'; }
@@ -765,8 +767,8 @@ function binCard(p) {                         // where it lives: the bin, what e
 }
 function binFacts(l, sec) {
   return `${l.rack ? `<dt>Rack</dt><dd>${esc(l.rack)}</dd>` : ''}${l.shelf != null && l.shelf !== '' ? `<dt>Shelf</dt><dd>${esc(l.shelf)}</dd>` : ''}
-    ${l.binPosition != null && l.binPosition !== '' ? `<dt>Position</dt><dd>${esc(l.binPosition)}${sec ? ' · section ' + esc(sec) : ''}</dd>` : ''}
-    ${l.binSize ? `<dt>Size</dt><dd>${esc(sizeLabel(l.binSize))}</dd>` : ''}${l.sections ? '<dt>Sections</dt><dd>a · b · c</dd>' : ''}
+    ${l.binPosition != null && l.binPosition !== '' ? `<dt>Position</dt><dd>${esc(l.binPosition)}${sec ? ' · ' + esc(SEC_NAME[sec] || sec) + ' (' + esc(secLabel(sec)) + ')' : ''}</dd>` : ''}
+    ${l.binSize ? `<dt>Size</dt><dd>${esc(sizeLabel(l.binSize))}</dd>` : ''}${l.sections ? '<dt>Sections</dt><dd>F front · M middle · B back</dd>' : ''}
     ${l.description ? `<dt>Notes</dt><dd>${esc(l.description)}</dd>` : ''}`;
 }
 function treeHTML(p, mult, depth) {
@@ -986,7 +988,7 @@ async function qrSvg(text) {
 }
 async function printBinLabel(id) {
   try { const ps = binParts(id);
-    const names = ps.map(p => { const sec = String(p.locationId || '').split('::')[1]; return (sec ? sec + '· ' : '') + p.name; });
+    const names = ps.map(p => { const sec = String(p.locationId || '').split('::')[1]; return (sec ? '.' + secLabel(sec) + ' ' : '') + p.name; });
     document.getElementById('print').innerHTML = `<div class="label">${await qrSvg(scanLink('dims:bin:' + id))}<div><b>${esc(locLabel(id))}</b>
       ${names.length ? names.map(n => `<span>${esc(n)}</span>`).join('') : '<span>Empty</span>'}</div></div>`;
     window.print(); } catch (e) { toast(e.message); }
@@ -1002,7 +1004,7 @@ function printBinning() {
 // bins: add, edit, delete; move parts in and out (editors — the server checks the role)
 const BIN_SIZES = [{id: 'small', label: 'Small bin (3 × 9 × 4.5")', maxPos: 12}, {id: 'large', label: 'Large bin (6 × 9 × 4.5")', maxPos: 6}];
 const sizeLabel = s => (BIN_SIZES.find(b => b.id === s) || {}).label || s || '';
-function binOptions(cur) {                    // every bin (and its a/b/c sections) for a select
+function binOptions(cur) {                    // every bin (and its F/M/B sections) for a select
   return sortedLocs().filter(l => !l.locked || binKey(cur) === l.id).flatMap(l => (l.sections ? ['', 'a', 'b', 'c'] : ['']).map(sec => { const v = sec ? l.id + '::' + sec : l.id;
     return `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(locLabel(v))}</option>`; })).join('');
 }
@@ -1015,7 +1017,7 @@ function binFormSheet(l) {
       <div class="field"><label for="b-size">Size</label><select id="b-size">${BIN_SIZES.map(b => `<option value="${b.id}" ${b.id === v.binSize ? 'selected' : ''}>${esc(b.label)}</option>`).join('')}</select></div></div>
     <div class="field"><label for="b-name">Name (optional — shown instead of rack · shelf · bin)</label><input id="b-name" value="${esc(v.name || '')}" autocomplete="off"></div>
     <div class="field"><label for="b-desc">Notes</label><textarea id="b-desc" rows="2">${esc(v.description || '')}</textarea></div>
-    <label class="toggle"><input type="checkbox" id="b-sec" ${v.sections ? 'checked' : ''}> Split into sections a · b · c</label>
+    <label class="toggle"><input type="checkbox" id="b-sec" ${v.sections ? 'checked' : ''}> Split into sections F front · M middle · B back</label>
     <label class="toggle"><input type="checkbox" id="b-border" ${v.labelBorder || v.wBin ? 'checked' : ''}> Border on its label</label>
     <label class="toggle"><input type="checkbox" id="b-w" ${v.wBin ? 'checked' : ''}> Out of sequence — W bin (own W number, e.g. A2-W01; needs a border)</label>
     <div class="row"><button type="button" class="btn" data-act="closesheet">Cancel</button><button class="btn primary" style="margin-left:auto">${l ? 'Save' : 'Add bin'}</button></div>
