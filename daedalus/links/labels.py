@@ -78,9 +78,10 @@ def set_qr_url(url: str):
 
 QR_FRAC = 0.45                                            # QR code side as a share of the label height
 
-# Thread family → border colour (office / sheet printers) and the corner tag every printer prints.
+# Thread family → text colour of each part on a bin label (office / sheet printers) and the tag under the QR code.
+# Borders are always black.
 FAMILIES = {"metric": ("METRIC", "#D32F2F"), "imperial": ("IMP", "#1E5BD8"), "unc": ("UNC", "#2E9E44"),
-            "unf": ("UNF", "#F07D00"), "mixed": ("MIX", "#222222")}
+            "unf": ("UNF", "#E06A00"), "mixed": ("MIX", "#222222")}
 KEY_SEP = "\t"                                             # item text: key info (size × length) TAB the rest
 
 _NO_THREAD = re.compile(r"\b(washer|spacer|shim|pin|ring|rivet|bushing|grommet|clip)\b", re.I)
@@ -205,19 +206,24 @@ def bin_label(inv, loc) -> dict:
     items = []
     nm = fastener_text
     ordered = sorted(here, key=key)
+    item_fams = []
     if loc.get("sections"):                               # every section, .a / .b / .c, even when it's empty
         for sec in "abc":
             ps = [p for p in ordered if str(p.get("locationId") or "").partition("::")[2] == sec]
             items += [f".{sec}  {nm(p)}" for p in ps] or [f".{sec}  —"]
-        items += [nm(p) for p in ordered if not str(p.get("locationId") or "").partition("::")[2]]
+            item_fams += [thread_family(p) for p in ps] or [None]
+        rest = [p for p in ordered if not str(p.get("locationId") or "").partition("::")[2]]
+        items += [nm(p) for p in rest]
+        item_fams += [thread_family(p) for p in rest]
     else:
         items = [nm(p) for p in ordered]
+        item_fams = [thread_family(p) for p in ordered]
     fams = {thread_family(p) for p in here} - {None}
     family = (fams.pop() if len(fams) == 1 else "mixed") if fams else None
     return {"qr": qr_payload("bin", loc["id"]), "title": name, "line2": loc.get("description", "") or "",
             "items": items, "line3": "" if items else "Empty", "bin_id": loc["id"],
             "border": bool(loc.get("labelBorder") or loc.get("wBin")), "w_bin": bool(loc.get("wBin")),
-            "family": family}
+            "family": family, "item_families": item_fams}
 
 
 def fit_items(items: list[str], max_lines: int) -> list[str]:
@@ -349,7 +355,7 @@ def paint(painter, label: dict, w_px: float, h_px: float):
     from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPen
     painter.fillRect(QRectF(0, 0, w_px, h_px), QColor("white"))
     fam = FAMILIES.get(label.get("family") or "")
-    ink = QColor(fam[1]) if fam and label.get("border") else QColor("black")
+    ink = QColor("black")                                 # borders are always black
     if label.get("border"):                               # a frame inside the label edge, clear of the text
         t = max(1.0, h_px * 0.022)
         b = h_px * 0.02 + t / 2
@@ -443,9 +449,13 @@ def paint(painter, label: dict, w_px: float, h_px: float):
         painter.save()
         painter.setClipRect(QRectF(x, y, tw, avail))
         ls = mb.lineSpacing()
+        ifams = list(label.get("item_families") or [])
         for i, t in enumerate(shown):
             k, _, rest = t.partition(KEY_SEP)
             yy = y + i * ls
+            more = i == len(shown) - 1 and len(shown) < len(items)       # the '+N more' line
+            ff = FAMILIES.get((ifams[i] if i < len(ifams) and not more else None) or "")
+            painter.setPen(QColor(ff[1]) if ff else QColor("black"))
             painter.setFont(fb)
             kt = mb.elidedText(k, Qt.ElideRight, tw)
             painter.drawText(QRectF(x, yy, tw, ls), int(Qt.AlignLeft | Qt.AlignVCenter), kt)
