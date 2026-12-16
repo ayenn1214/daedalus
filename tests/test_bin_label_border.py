@@ -137,3 +137,33 @@ def test_blank_circles():
     inv.locations = [{"id": "x", "rack": "Rack A", "shelf": 1, "binPosition": 1}]
     z = L.zpl(L.bin_label(inv, inv.locations[0]))
     assert z.count("^GC") == 10 and all(",2,B" in ln or ",3,B" in ln for ln in z.splitlines() if "^GC" in ln)
+
+
+def test_pick_bins_to_print():
+    import os
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from daedalus.inventory import model as M
+    from daedalus.links import labels as L
+    from daedalus.ui.labels_ui import PrintLabelsDialog
+    inv = M.Inventory()
+    inv.locations = [{"id": f"b{i}", "rack": "Rack A" if i < 3 else "Rack B", "shelf": 1, "binPosition": i}
+                     for i in range(1, 6)]
+    inv.parts = [{"id": "w", "name": "Flat washer 3/8", "category": "Washer", "locationId": "b2"}]
+    labs = [L.bin_label(inv, x) for x in inv.sorted_locations()]
+    d = PrintLabelsDialog(labs, None, inv=inv)
+    assert len(d.chosen()) == 5                             # all ticked to start
+    d.set_picked(["b2", "b4"])
+    assert [x["bin_id"] for x in d.chosen()] == ["b2", "b4"] and "2 labels" in d.windowTitle()
+    d.rack.setCurrentIndex(d.rack.findData("Rack B"))
+    shown = [i for i in range(5) if not d.bins.isRowHidden(i)]
+    assert [labs[i]["bin_id"] for i in shown] == ["b3", "b4", "b5"]
+    d.pick_shown(True)
+    assert {x["bin_id"] for x in d.chosen()} >= {"b2", "b4", "b5"}
+    d.rack.setCurrentIndex(0)
+    d.find.setText("washer")
+    assert [labs[i]["bin_id"] for i in range(5) if not d.bins.isRowHidden(i)] == ["b2"]
+    d.pick_shown(False)
+    assert "b2" not in {x["bin_id"] for x in d.chosen()}
+    d.close()

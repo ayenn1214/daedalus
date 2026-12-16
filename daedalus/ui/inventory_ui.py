@@ -1999,7 +1999,7 @@ class InventoryPage(QWidget):
         row.addWidget(_btn("Print binning list…", self.print_binning, "Every bin with its parts and stock — "
                                                                        "print, PDF or Excel, with a column to count"))
         row.addWidget(_btn("Bin labels…", lambda: __import__("daedalus.ui.labels_ui", fromlist=["x"]).print_bins(
-            self, self.inv, locs), "QR labels for every bin — Zebra, Brother or any label printer"))
+            self, self.inv, locs), "Bin labels: tick the bins to print — Zebra, Brother, label sheets or any printer"))
         row.addWidget(_btn("+ Add Location", lambda: self.edit_location(None), primary=True))
         v.addLayout(row)
         if locs:
@@ -2022,6 +2022,9 @@ class InventoryPage(QWidget):
                                       "already in it stay, and can still be moved out."),
                         _small("Assign", lambda _=False, ll=l: self.assign_to_bin(ll),
                                "Tick the fasteners (or any parts) that live in this bin"),
+                        _small("Label", lambda _=False, ll=l: __import__("daedalus.ui.labels_ui", fromlist=["x"])
+                               .print_bins(self, self.inv, None, pick=[ll["id"]]),
+                               "Print this bin's label (tick more bins in the window if you want)"),
                         _small("Edit", lambda _=False, ll=l: self.edit_location(ll)),
                         _small("Delete", lambda _=False, ll=l: self.delete_location(ll), danger=True)]
                 rows.append([("🔒 " if lk else "") + ("▢ " if l.get("labelBorder") or l.get("wBin") else "")

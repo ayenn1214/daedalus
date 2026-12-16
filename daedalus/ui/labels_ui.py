@@ -219,6 +219,7 @@ class PrintLabelsDialog(QDialog):
     def __init__(self, labels: list[dict], parent=None, inv=None):
         super().__init__(parent)
         self.labels = labels
+        self.pick = [True] * len(labels)              # bin labels: which ones to print (all to start)
         self.inv = inv
         self.changed = False                          # bin label borders changed (saved on the bins)
         self.shown = 0                                # which label the single-label preview shows
@@ -230,20 +231,39 @@ class PrintLabelsDialog(QDialog):
         self.bins = None
         if any(lab.get("bin_id") for lab in labels):     # bin labels: border, and W (out of sequence) for bordered bins
             from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableWidget, QTableWidgetItem
-            hint = QLabel("Border prints a frame on the bin's label. A bordered bin can leave the numbering as a "
-                          "W bin (A2-W01). Both are saved on the bin.")
+            hint = QLabel("Tick the bins to print. Border prints a frame on the bin's label; a bordered bin can leave "
+                          "the numbering as a W bin (A2-W01). Border and W bin are saved on the bin.")
             hint.setWordWrap(True)
             v.addWidget(hint)
-            self.bins = QTableWidget(len(labels), 3)
-            self.bins.setHorizontalHeaderLabels(["Bin", "Border", "W bin"])
+            fr = QHBoxLayout()
+            self.find = QLineEdit()
+            self.find.setPlaceholderText("Filter bins: serial, rack, shelf or a part (e.g. A2, 3/8, washer)")
+            self.find.setClearButtonEnabled(True)
+            self.find.textChanged.connect(self._filter)
+            self.rack = QComboBox()
+            self.rack.addItem("All racks", None)
+            racks = sorted({str(x.get("rack")) for x in getattr(inv, "locations", []) or [] if x.get("rack")})
+            for r in racks:
+                self.rack.addItem(r, r)
+            self.rack.currentIndexChanged.connect(self._filter)
+            fr.addWidget(self.find, 1)
+            fr.addWidget(self.rack)
+            for text, on in (("Tick shown", True), ("Untick shown", False)):
+                b = QPushButton(text)
+                b.clicked.connect(lambda _=False, o=on: self.pick_shown(o))
+                fr.addWidget(b)
+            v.addLayout(fr)
+            self.bins = QTableWidget(len(labels), 4)
+            self.bins.setHorizontalHeaderLabels(["Print", "In the bin", "Border", "W bin"])
             self.bins.verticalHeader().hide()
             self.bins.setSelectionBehavior(QAbstractItemView.SelectRows)
             self.bins.setEditTriggers(QAbstractItemView.NoEditTriggers)
             hh = self.bins.horizontalHeader()
-            hh.setSectionResizeMode(0, QHeaderView.Stretch)
-            for c in (1, 2):
+            hh.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+            hh.setSectionResizeMode(1, QHeaderView.Stretch)
+            for c in (2, 3):
                 hh.setSectionResizeMode(c, QHeaderView.ResizeToContents)
-            self.bins.setMaximumHeight(200)
+            self.bins.setMinimumHeight(220)
             self._fill_bins()
             self.bins.itemChanged.connect(self._bin_item_changed)
             self.bins.currentCellChanged.connect(lambda r, *_: self._show_label(r))
@@ -314,25 +334,86 @@ class PrintLabelsDialog(QDialog):
             self.labels[i].clear()
             self.labels[i].update(new)
 
+    def _bin_loc(self, i):
+        return self._loc(i) or {}
+
     def _fill_bins(self):
         from PySide6.QtWidgets import QTableWidgetItem
         self.bins.blockSignals(True)
         for i, lab in enumerate(self.labels):
             name = QTableWidgetItem(lab.get("title") or "?")
             name.setData(Qt.UserRole, i)
+            name.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsSelectable | Qt.ItemIsEnabled)
+            name.setCheckState(Qt.Checked if self.pick[i] else Qt.Unchecked)
             self.bins.setItem(i, 0, name)
-            for c, on, ok in ((1, lab.get("border"), not lab.get("w_bin")), (2, lab.get("w_bin"), lab.get("border"))):
+            parts = [L.plain(t).split(":", 1)[-1].strip() for t in lab.get("items") or []]
+            parts = [t for t in parts if t and t != "—"]
+            what = QTableWidgetItem(", ".join(parts) if parts else "Empty")
+            what.setFlags(Qt.ItemIsSelectable | Qt.ItemIsEnabled)
+            self.bins.setItem(i, 1, what)
+            for c, on, ok in ((2, lab.get("border"), not lab.get("w_bin")), (3, lab.get("w_bin"), lab.get("border"))):
                 it = QTableWidgetItem()
                 fl = Qt.ItemIsUserCheckable | Qt.ItemIsSelectable
                 if ok:
                     fl |= Qt.ItemIsEnabled
                 it.setFlags(fl)
                 it.setCheckState(Qt.Checked if on else Qt.Unchecked)
-                it.setToolTip("A W bin always has a border" if c == 1 and not ok else
-                              "Tick Border first — only bordered bins can be W bins" if c == 2 and not ok else
-                              "Out of sequence: its own W number on the shelf" if c == 2 else "Frame on the label")
+                it.setToolTip("A W bin always has a border" if c == 2 and not ok else
+                              "Tick Border first — only bordered bins can be W bins" if c == 3 and not ok else
+                              "Out of sequence: its own W number on the shelf" if c == 3 else "Frame on the label")
                 self.bins.setItem(i, c, it)
         self.bins.blockSignals(False)
+        self._filter()
+        self._count()
+
+    # ---- which bins print
+    def chosen(self) -> list[dict]:
+        if self.bins is None:
+            return self.labels
+        return [lab for i, lab in enumerate(self.labels) if self.pick[i]]
+
+    def _count(self):
+        n = len(self.chosen())
+        self.setWindowTitle(f"Print {n} label{'s' if n != 1 else ''}"
+                            + (f" (of {len(self.labels)} bins)" if self.bins is not None else ""))
+
+    def _matches(self, i: int) -> bool:
+        loc = self._bin_loc(i)
+        rk = self.rack.currentData()
+        if rk and str(loc.get("rack")) != rk:
+            return False
+        q = self.find.text().strip().lower()
+        if not q:
+            return True
+        lab = self.labels[i]
+        hay = " ".join([lab.get("title") or "", str(loc.get("rack") or ""), f"shelf {loc.get('shelf')}",
+                        loc.get("name") or ""] + [L.plain(t) for t in lab.get("items") or []]).lower()
+        return all(w in hay for w in q.split())
+
+    def _filter(self, *_):
+        if self.bins is None:
+            return
+        for i in range(len(self.labels)):
+            self.bins.setRowHidden(i, not self._matches(i))
+
+    def pick_shown(self, on: bool):
+        for i in range(len(self.labels)):
+            if not self.bins.isRowHidden(i):
+                self.pick[i] = on
+        self._fill_bins()
+        self.show_preview()
+
+    def set_picked(self, ids, only: bool = True):
+        """Tick the bins with these location ids (and untick the rest when only)."""
+        ids = set(ids)
+        for i, lab in enumerate(self.labels):
+            if lab.get("bin_id") in ids:
+                self.pick[i] = True
+            elif only:
+                self.pick[i] = False
+        if self.bins is not None:
+            self._fill_bins()
+        self.show_preview()
 
     def set_border(self, i: int, on: bool):
         lab = self.labels[i]
@@ -371,7 +452,12 @@ class PrintLabelsDialog(QDialog):
     def _bin_item_changed(self, it):
         r, c = it.row(), it.column()
         on = it.checkState() == Qt.Checked
-        (self.set_border if c == 1 else self.set_w)(r, on)
+        if c == 0:
+            self.pick[r] = on
+            self._count()
+            self.shown = r
+            return self.show_preview()
+        (self.set_border if c == 2 else self.set_w)(r, on)
         self._fill_bins()
         self.shown = r
         self.show_preview()
@@ -397,12 +483,13 @@ class PrintLabelsDialog(QDialog):
         p = self.pr.currentData() or {}
         sh = self.sheet()
         self.form.setRowVisible(self.srow, bool(sh))
+        labs = self.chosen()
         if sh:
             per = L.per_sheet(sh)
             self.start.setMaximum(per)
-            n = len(L.sheet_layout(len(self.labels), sh, self.start.value(), self.copies.value()))
+            n = len(L.sheet_layout(len(labs), sh, self.start.value(), self.copies.value())) if labs else 0
             self.sheets.setText(f"of {per} — {n} sheet{'s' if n != 1 else ''}")
-            img = L.sheet_image(self.labels, sh, self.start.value(), 48)
+            img = L.sheet_image(labs, sh, self.start.value(), 48)
             self.preview.setPixmap(QPixmap.fromImage(img).scaledToHeight(min(420, img.height()),
                                                                          Qt.SmoothTransformation))
             return
@@ -411,8 +498,11 @@ class PrintLabelsDialog(QDialog):
         self.preview.setPixmap(QPixmap.fromImage(img).scaledToWidth(min(420, img.width()), Qt.SmoothTransformation))
 
     def go(self):
+        labs = self.chosen()
+        if not labs:
+            return QMessageBox.information(self, "Labels", "Tick at least one bin to print.")
         try:
-            msg = L.print_labels(self.labels, self.pr.currentData(), self.copies.value(), sheet=self.sheet(),
+            msg = L.print_labels(labs, self.pr.currentData(), self.copies.value(), sheet=self.sheet(),
                                  start=self.start.value() if self.sheet() else 1)
         except (LinkError, OSError) as e:
             return QMessageBox.warning(self, "Labels", str(e))
@@ -435,12 +525,17 @@ def print_parts(parent, inv, part_ids):
         d.exec()
 
 
-def print_bins(parent, inv, locs=None):
+def print_bins(parent, inv, locs=None, pick=None):
+    """Bin labels: every bin is listed — tick the ones to print. pick = location ids to start ticked (else all)."""
     locs = locs if locs is not None else list(getattr(inv, "locations", []) or [])
+    if hasattr(inv, "sorted_locations") and locs is getattr(inv, "locations", None):
+        locs = inv.sorted_locations()
     labs = [L.bin_label(inv, x) for x in locs]
     if not labs:
         return QMessageBox.information(parent, "Bin labels", "No bins (locations) yet.")
     d = PrintLabelsDialog(labs, parent, inv=inv)
+    if pick is not None:
+        d.set_picked(pick)
     d.exec()
     if d.changed and hasattr(parent, "commit"):           # borders are saved on the bins, printed or not
         n = sum(1 for x in locs if x.get("labelBorder") or x.get("wBin"))
