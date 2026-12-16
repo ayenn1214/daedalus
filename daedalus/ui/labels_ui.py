@@ -248,6 +248,12 @@ class PrintLabelsDialog(QDialog):
             self.bins.itemChanged.connect(self._bin_item_changed)
             self.bins.currentCellChanged.connect(lambda r, *_: self._show_label(r))
             v.addWidget(self.bins)
+            dots = inv.project_dots() if inv is not None and hasattr(inv, "project_dots") else {}
+            if dots:                                      # what the 10 circles mean
+                key = "   ".join(f"{n} {inv.project_name(pid)}" for pid, n in sorted(dots.items(), key=lambda t: t[1]))
+                legend = QLabel(f"Project circles (left to right, filled = used in that project):  {key}")
+                legend.setWordWrap(True)
+                v.addWidget(legend)
             br = QHBoxLayout()
             for text, on in (("Border on all", True), ("Border on none", False)):
                 b = QPushButton(text)

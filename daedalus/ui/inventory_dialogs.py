@@ -952,8 +952,16 @@ class ProjectDialog(_Base):
         self.name.setPlaceholderText("e.g. Line 3 Retrofit")
         self.folder = QLineEdit(M.local_path(p.get("folderPath", "")))
         self.folder.setPlaceholderText("Network path or URL")
+        self.dot = QComboBox()
+        self.dot.addItem("Auto (next free circle)", None)
+        for n in range(1, M.Inventory.LABEL_DOTS + 1):
+            self.dot.addItem(f"Circle {n}", n)
+        self.dot.setCurrentIndex(max(0, self.dot.findData(int(M.num(p.get("labelDot"))) or None)))
+        self.dot.setToolTip("Bin labels have 10 circles along the bottom; a bin's label fills this project's "
+                            "circle when parts in the bin are used on it")
         f.addRow("Project name", self.name)
         f.addRow("Folder location", self.folder)
+        f.addRow("Bin label circle", self.dot)
         self.lay.addLayout(f)
         self.finish()
 
@@ -962,7 +970,8 @@ class ProjectDialog(_Base):
             raise ValueError("Enter a project name")
 
     def values(self):
-        return {"name": self.name.text().strip(), "folderPath": M.portable_path(self.folder.text())}
+        return {"name": self.name.text().strip(), "folderPath": M.portable_path(self.folder.text()),
+                "labelDot": self.dot.currentData()}
 
 
 class LocationDialog(_Base):

@@ -79,8 +79,8 @@ def set_qr_url(url: str):
 QR_FRAC = 0.40                                            # QR code side as a share of the label height
 
 # Thread family → text colour of each part on a bin label (office / sheet printers). Borders are always black.
-FAMILIES = {"metric": ("METRIC", "#D32F2F"), "imperial": ("IMP", "#1E5BD8"), "unc": ("UNC", "#1B6B30"),
-            "unf": ("UNF", "#E06A00"), "mixed": ("MIX", "#222222")}
+FAMILIES = {"metric": ("METRIC", "#D32F2F"), "imperial": ("IMP", "#1E5BD8"), "unc": ("UNC", "#000000"),
+            "unf": ("UNF", "#000000"), "mixed": ("MIX", "#222222")}
 KEY_SEP = "\t"                                             # item text: key info (size × length) TAB the rest
 
 _NO_THREAD = re.compile(r"\b(washer|spacer|shim|pin|ring|rivet|bushing|grommet|clip)\b", re.I)
@@ -222,7 +222,7 @@ def bin_label(inv, loc) -> dict:
         extra = ordered[3:]
     for sec in "abc":
         sl = M.sec_label(sec)
-        items += [f".{sl}  {nm(p)}" for p in slots[sec]] or [f".{sl}  —"]
+        items += [f"{sl}:  {nm(p)}" for p in slots[sec]] or [f"{sl}:  —"]
         item_fams += [thread_family(p) for p in slots[sec]] or [None]
     items += [f"    {nm(p)}" for p in extra]
     item_fams += [thread_family(p) for p in extra]
@@ -231,7 +231,23 @@ def bin_label(inv, loc) -> dict:
     return {"qr": qr_payload("bin", loc["id"]), "title": name, "line2": loc.get("description", "") or "",
             "items": items, "line3": "" if here else "Empty", "bin_id": loc["id"],
             "border": bool(loc.get("labelBorder") or loc.get("wBin")), "w_bin": bool(loc.get("wBin")),
-            "family": family, "item_families": item_fams}
+            "family": family, "item_families": item_fams, "dots": project_dots(inv, here)}
+
+
+def project_dots(inv, parts) -> list[int]:
+    """Circles (1–10) to fill on a bin label: the projects the bin's parts are used on (directly or inside a BOM)."""
+    try:
+        dots = inv.project_dots()
+    except Exception:  # noqa: BLE001
+        return []
+    on = set()
+    for p in parts:
+        try:
+            ids = inv.project_ids(p)
+        except Exception:  # noqa: BLE001
+            ids = [a.get("projectId") for a in (p.get("projectAllocations") or [])]
+        on.update(dots[i] for i in ids if i in dots)
+    return sorted(on)
 
 
 def fit_items(items: list[str], max_lines: int) -> list[str]:
@@ -290,6 +306,12 @@ def zpl(label: dict, width_mm: float = 50.8, height_mm: float = 25.4, dpi: int =
         lines.append(f"^FO{b},{b}^GB{W - 2 * b},{H - 2 * b},{t},B,0^FS")
     y = m + 2
     items = list(label.get("items") or [])
+    if label.get("bin_id"):                               # 10 project circles along the bottom left
+        d, gap = max(10, round(H * 0.085)), max(4, round(H * 0.04))
+        on = set(label.get("dots") or [])
+        cy = qy + qr_w - d - mag * 4
+        for i in range(10):
+            lines.append(f"^FO{x_txt + i * (d + gap)},{cy}^GC{d},{d if i + 1 in on else max(2, round(H * 0.012))},B^FS")
     if items:
         h1, h2 = max(16, round(H * 0.15)), max(14, round(H * 0.12))
         rows = [("title", h1), ("line2", h2)]
@@ -390,6 +412,16 @@ def paint(painter, label: dict, w_px: float, h_px: float):
     rows = ((("title", 0.14, True), ("line2", 0.11, False), ("line3", 0.11, False)) if items else
             (("title", 0.26, True), ("line2", 0.17, False), ("line3", 0.17, False)))
     fixed = bool(label.get("bin_id"))                     # bin labels: one text size on every label
+    if fixed:                                             # 10 project circles along the bottom left
+        d, gap = h_px * 0.085, h_px * 0.04
+        on = set(label.get("dots") or [])
+        cy = qy + side - d - cell
+        painter.save()
+        painter.setPen(QPen(QColor("black"), max(1.0, h_px * 0.012)))
+        for i in range(10):
+            painter.setBrush(QColor("black") if i + 1 in on else Qt.NoBrush)
+            painter.drawEllipse(QRectF(x + i * (d + gap), cy, d, d))
+        painter.restore()
     if fixed:
         rows = (("title", 0.11, True),)
     for key, frac, bold in rows:
@@ -448,7 +480,7 @@ def paint(painter, label: dict, w_px: float, h_px: float):
             tw = lane(yy, yy + ls * 0.8)
             more = i == len(shown) - 1 and len(shown) < len(items)       # the '+N more' line
             ff = FAMILIES.get((ifams[i] if i < len(ifams) and not more else None) or "")
-            sm = re.match(r"^(\.[FMB]|\s{4})\s*", k) if fixed else None
+            sm = re.match(r"^([FMB]:|\s{4})\s*", k) if fixed else None
             x0 = x
             if sm:                                        # the slot (.F / .M / .B) in black, a fixed width
                 fp = QFont(fr)
@@ -456,7 +488,7 @@ def paint(painter, label: dict, w_px: float, h_px: float):
                 painter.setPen(QColor("black"))
                 painter.setFont(fp)
                 painter.drawText(QRectF(x, yy, tw, ls), int(Qt.AlignLeft | Qt.AlignVCenter), sm.group(1).strip())
-                x0 = x + QFontMetricsF(fp).horizontalAdvance(".M") + fb.pixelSize() * 0.3
+                x0 = x + QFontMetricsF(fp).horizontalAdvance("M:") + fb.pixelSize() * 0.3
                 k = k[sm.end():]
             w0 = x + tw - x0
             painter.setPen(QColor(ff[1]) if ff else QColor("black"))

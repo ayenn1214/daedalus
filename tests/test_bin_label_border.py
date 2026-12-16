@@ -110,10 +110,10 @@ def test_bin_label_slots():
     from daedalus.links import labels as L
     inv = M.Inventory()
     inv.locations = [{"id": "x", "rack": "Rack A", "shelf": 2, "binPosition": 7}]
-    assert L.bin_label(inv, inv.locations[0])["items"] == [".F  —", ".M  —", ".B  —"]
+    assert L.bin_label(inv, inv.locations[0])["items"] == ["F:  —", "M:  —", "B:  —"]
     inv.parts = [{"id": str(i), "name": n, "locationId": "x"} for i, n in enumerate(["P1", "P2", "P3", "P4"])]
     lab = L.bin_label(inv, inv.locations[0])
-    assert lab["items"] == [".F  P1", ".M  P2", ".B  P3", "    P4"] and lab["title"].startswith("A2-07")
+    assert lab["items"] == ["F:  P1", "M:  P2", "B:  P3", "    P4"] and lab["title"].startswith("A2-07")
     assert L.thread_family({"name": "x"}) is None and len(lab["item_families"]) == 4
 
 
@@ -127,3 +127,21 @@ def test_sections_front_middle_back():
     inv.assign_bin(["p"], "s::B")                           # B is back → stored as c
     assert inv.parts[0]["locationId"] == "s::c" and inv.location_label_for("s::c").endswith(".B")
     assert [lab for _, lab in inv.location_options()][-1].endswith(".B")
+
+
+def test_project_circles():
+    from daedalus.inventory import model as M
+    from daedalus.links import labels as L
+    inv = M.Inventory()
+    inv.projects = [{"id": f"p{i}", "name": f"P{i}", "order": i} for i in range(1, 13)]
+    inv.projects[4]["labelDot"] = 1                        # P5 asked for circle 1
+    inv.projects[11]["archived"] = True
+    dots = inv.project_dots()
+    assert dots["p5"] == 1 and dots["p1"] == 2 and len(dots) == 10 and "p12" not in dots
+    inv.locations = [{"id": "x", "rack": "Rack A", "shelf": 1, "binPosition": 1}]
+    inv.parts = [{"id": "a", "name": "A", "locationId": "x", "projectAllocations": [{"projectId": "p5", "qty": 1}]},
+                 {"id": "b", "name": "B", "locationId": "x", "projectAllocations": [{"projectId": "p2", "qty": 1}]}]
+    lab = L.bin_label(inv, inv.locations[0])
+    assert lab["dots"] == [1, 3]
+    z = L.zpl(lab)
+    assert z.count("^GC") == 10
