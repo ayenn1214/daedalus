@@ -76,7 +76,7 @@ def set_qr_url(url: str):
     set_json_setting("labels/qr_url", url)
 
 
-QR_FRAC = 0.45                                            # QR code side as a share of the label height
+QR_FRAC = 0.40                                            # QR code side as a share of the label height
 
 # Thread family → text colour of each part on a bin label (office / sheet printers). Borders are always black.
 FAMILIES = {"metric": ("METRIC", "#D32F2F"), "imperial": ("IMP", "#1E5BD8"), "unc": ("UNC", "#1B6B30"),
@@ -275,14 +275,15 @@ def zpl(label: dict, width_mm: float = 50.8, height_mm: float = 25.4, dpi: int =
     n = len(qr_matrix(label.get("qr") or "x")) + 8        # modules incl. quiet zone
     mag = max(1, min(10, int(min(H - 2 * m, H * QR_FRAC) / n)))
     qr_w = n * mag
-    qy = max(m, (H - qr_w) // 2)
-    x_txt = m + qr_w + m
-    tw = W - x_txt - m
+    qx, qy = W - m - qr_w, H - m - qr_w                   # QR in the bottom right corner
+    x_txt = m
+    tw_full = W - x_txt - m
+    tw_qr = qx - x_txt - m // 2                           # beside the QR
     h1 = max(20, round(H * 0.26))
     h2 = max(16, round(H * 0.17))
     rows = [("title", h1), ("line2", h2), ("line3", h2)]
     lines = [f"^XA^CI28^PW{W}^LL{H}^LH0,0",
-             f"^FO{m},{qy}^BQN,2,{mag}^FH^FDMA,{_zpl_text(label.get('qr', ''))}^FS"]
+             f"^FO{qx},{qy}^BQN,2,{mag}^FH^FDMA,{_zpl_text(label.get('qr', ''))}^FS"]
     if label.get("border"):                               # a frame inside the label edge, clear of the text
         b, t = round(0.5 * dpmm), max(2, round(0.4 * dpmm))
         lines.append(f"^FO{b},{b}^GB{W - 2 * b},{H - 2 * b},{t},B,0^FS")
@@ -295,6 +296,7 @@ def zpl(label: dict, width_mm: float = 50.8, height_mm: float = 25.4, dpi: int =
         if label.get(key):
             nlines = 2 if key == "title" and not items else 1
             txt = _clean(label[key]) if key == "title" else label[key]
+            tw = tw_full if y + h * nlines <= qy else tw_qr
             lines.append(f"^FO{x_txt},{y}^A0N,{h},{h}^FB{tw},{nlines},0,L^FH^FD{_zpl_text(txt)}^FS")
             y += h * nlines + round(h * 0.25)
     if items:                                             # part names, one per line, as many as fit
@@ -304,7 +306,7 @@ def zpl(label: dict, width_mm: float = 50.8, height_mm: float = 25.4, dpi: int =
         if label.get("bin_id"):                           # bin labels: one size, three slots
             hi = max(14, min(round(H * 0.21), (H - m - y) // 3))
         fit = fit_items(items, max(1, (H - m - y) // hi))
-        lines.append(f"^FO{x_txt},{y}^A0N,{hi},{hi}^FB{tw},{len(fit)},0,L^FH^FD"
+        lines.append(f"^FO{x_txt},{y}^A0N,{hi},{hi}^FB{tw_qr},{len(fit)},0,L^FH^FD"
                      + "\\&".join(_zpl_text(plain(t).replace(" × ", " x ")) for t in fit) + "^FS")
     lines.append(f"^PQ{max(1, int(copies))}^XZ")
     return "\n".join(lines)
@@ -349,9 +351,9 @@ def send_raw(address: str, data: bytes, timeout: float = 10.0, connect=socket.cr
 
 # ------------------------------------------------------------------ drawn labels (driver printers, PDF)
 def paint(painter, label: dict, w_px: float, h_px: float):
-    """Draw a label with a QPainter into a w×h pixel box: a small QR code, the title, and — on bin labels — each
-    part with its key info (size × length) large and bold. A bordered bin label's frame is coloured by thread family
-    (red metric, blue inch, green UNC, orange UNF) with the family tagged in the corner."""
+    """Draw a label with a QPainter into a w×h pixel box: the title across the top, a small QR code in the bottom
+    right corner, and — on bin labels — the .a / .b / .c lines with each part's key info (size × length) large and
+    bold, coloured by thread family (red metric, blue inch, green UNC, orange UNF). Borders are black."""
     from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPen
     painter.fillRect(QRectF(0, 0, w_px, h_px), QColor("white"))
@@ -367,17 +369,20 @@ def paint(painter, label: dict, w_px: float, h_px: float):
     mat = qr_matrix(label.get("qr") or "x")
     n = len(mat)
     m = h_px * 0.07
-    side = min(h_px - 2 * m, h_px * QR_FRAC, w_px * 0.3)  # a small QR: the words get the room
-    qy = (h_px - side) / 2
+    side = min(h_px - 2 * m, h_px * QR_FRAC, w_px * 0.3)  # a small QR in the bottom right: the words get the room
+    qx, qy = w_px - m - side, h_px - m - side
     cell = side / (n + 2)
     painter.setPen(Qt.NoPen)
     painter.setBrush(QColor("black"))
     for r, row in enumerate(mat):
         for c, dark in enumerate(row):
             if dark:
-                painter.drawRect(QRectF(m + (c + 1) * cell, qy + (r + 1) * cell, cell * 1.02, cell * 1.02))
-    x = m + side + m * 0.6
-    tw = w_px - x - m
+                painter.drawRect(QRectF(qx + (c + 1) * cell, qy + (r + 1) * cell, cell * 1.02, cell * 1.02))
+    x = m * 1.2
+    tw_full = w_px - x - m
+
+    def lane(top, bottom):                                # text width at this height: full, or up to the QR
+        return (qx + cell - x - m * 0.3) if bottom > qy + cell else tw_full
     painter.setPen(QColor("black"))
     y = m
     items = list(label.get("items") or [])
@@ -392,6 +397,7 @@ def paint(painter, label: dict, w_px: float, h_px: float):
         lines = 2 if key == "title" and not items else 1      # with a part list: one line each, shrunk to fit
         wrap = int(Qt.TextWordWrap) if lines > 1 else 0
         box_h = h_px * frac * 1.25 * lines
+        tw = lane(y, y + box_h)
         f = QFont("Arial")
         f.setBold(bold)
         size = h_px * frac
@@ -427,17 +433,18 @@ def paint(painter, label: dict, w_px: float, h_px: float):
             mb, mr = QFontMetricsF(fb), QFontMetricsF(fr)
             fit_n = max(1, int(avail // mb.lineSpacing()))
             widest = max(width(t, mb, mr) for t in items)
-            if fixed or (fit_n >= len(items) and widest <= tw) or size <= lo:
+            if fixed or (fit_n >= len(items) and widest <= lane(y, h_px)) or size <= lo:
                 break
             size *= 0.93
         shown = fit_items(items, fit_n)
         painter.save()
-        painter.setClipRect(QRectF(x, y, tw, avail))
+        painter.setClipRect(QRectF(x, y, tw_full, avail))
         ls = mb.lineSpacing()
         ifams = list(label.get("item_families") or [])
         for i, t in enumerate(shown):
             k, _, rest = t.partition(KEY_SEP)
             yy = y + i * ls
+            tw = lane(yy, yy + ls * 0.8)
             more = i == len(shown) - 1 and len(shown) < len(items)       # the '+N more' line
             ff = FAMILIES.get((ifams[i] if i < len(ifams) and not more else None) or "")
             sm = re.match(r"^(\.[abc]|\s{4})\s*", k) if fixed else None
@@ -448,19 +455,28 @@ def paint(painter, label: dict, w_px: float, h_px: float):
                 painter.setPen(QColor("black"))
                 painter.setFont(fp)
                 painter.drawText(QRectF(x, yy, tw, ls), int(Qt.AlignLeft | Qt.AlignVCenter), sm.group(1).strip())
-                x0 = x + QFontMetricsF(fp).horizontalAdvance(".b ") + h_px * 0.01
+                x0 = x + QFontMetricsF(fp).horizontalAdvance(".b") + fb.pixelSize() * 0.3
                 k = k[sm.end():]
             w0 = x + tw - x0
             painter.setPen(QColor(ff[1]) if ff else QColor("black"))
             painter.setFont(fb)
+            if fixed:
+                k = k.replace(" × ", "\u2009×\u2009")            # thin spaces round × keep long sizes on the line
             kt = mb.elidedText(k, Qt.ElideRight, w0)
             painter.drawText(QRectF(x0, yy, w0, ls), int(Qt.AlignLeft | Qt.AlignVCenter), kt)
             kw = mb.horizontalAdvance(kt)
-            if rest and kw < w0:
-                painter.setFont(fr)
-                rr = QRectF(x0 + kw, yy, w0 - kw, ls)
+            if rest and kw < w0:                          # the rest (HHCS, Flat Washer …) shrinks to fit before it
+                gap = fb.pixelSize() * 0.3                # is ever cut; the key info keeps its size
+                room = w0 - kw - gap
+                fx = QFont(fr)
+                px = fr.pixelSize()
+                while px > fb.pixelSize() * 0.45 and QFontMetricsF(fx).horizontalAdvance(rest) > room:
+                    px *= 0.94
+                    fx.setPixelSize(max(6, int(px)))
+                painter.setFont(fx)
+                rr = QRectF(x0 + kw + gap, yy, room, ls)
                 painter.drawText(rr, int(Qt.AlignLeft | Qt.AlignVCenter),
-                                 mr.elidedText("  " + rest, Qt.ElideRight, w0 - kw))
+                                 QFontMetricsF(fx).elidedText(rest, Qt.ElideRight, room))
         painter.restore()
 
 
