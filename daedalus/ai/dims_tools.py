@@ -445,11 +445,11 @@ class DimsToolExecutor:
         ref = ref.strip().lower()
         for lid, lab in self.inv.location_options():
             loc = self.inv.location(lid)
-            serial = M.generate_bin_serial(loc.get("rack"), loc.get("shelf"), loc.get("binPosition")).lower()
+            serial = M.bin_serial(loc).lower()
             sec = lid.split("::")[1] if "::" in lid else ""
             if ref in (lab.lower(), serial + (f".{sec}" if sec else ""), lid.lower()):
                 return lid
-        raise LookupError(f"No bin '{ref}' — use a label like 'Rack A · Shelf 2 · Bin 3' or 'A2-03'")
+        raise LookupError(f"No bin '{ref}' — use a label like 'Rack A · Shelf 2 · Bin 3', 'A2-03' or 'A2-W01'")
 
     # ------------------------------------------------------------ read
     def _dims_summary(self, a):
@@ -554,8 +554,7 @@ class DimsToolExecutor:
                 if r["name"] in sc:
                     r["onTimeRate%"], r["avgDays"] = sc[r["name"]]["onTimeRate"], sc[r["name"]]["avgDays"]
         elif k == "locations":
-            rows = [{"name": inv.location_label(lo), "bin": M.generate_bin_serial(lo.get("rack"), lo.get("shelf"),
-                                                                                  lo.get("binPosition")),
+            rows = [{"name": inv.location_label(lo), "bin": M.bin_serial(lo),
                      "parts": [p["name"] for p in inv.parts_at(lo["id"])]} for lo in inv.sorted_locations()]
         elif k == "production_orders":
             from ..inventory import orders as O

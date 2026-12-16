@@ -75,6 +75,9 @@ def set_qr_url(url: str):
     set_json_setting("labels/qr_url", url)
 
 
+QR_FRAC = 0.6                                             # QR code side as a share of the label height
+
+
 def qr_payload(kind: str, rid: str, base: str | None = None) -> str:
     from urllib.parse import quote
     code = f"dims:{kind}:{rid}"
@@ -115,7 +118,8 @@ def bin_label(inv, loc) -> dict:
         sec = str(p.get("locationId") or "").partition("::")[2]
         items.append((f"{sec}· " if sec else "") + (p.get("name") or p.get("partNumber") or "?"))
     return {"qr": qr_payload("bin", loc["id"]), "title": name, "line2": loc.get("description", "") or "",
-            "items": items, "line3": "" if items else "Empty"}
+            "items": items, "line3": "" if items else "Empty", "bin_id": loc["id"],
+            "border": bool(loc.get("labelBorder") or loc.get("wBin")), "w_bin": bool(loc.get("wBin"))}
 
 
 def fit_items(items: list[str], max_lines: int) -> list[str]:
@@ -158,18 +162,23 @@ def zpl(label: dict, width_mm: float = 50.8, height_mm: float = 25.4, dpi: int =
     W, H = round(width_mm * dpmm), round(height_mm * dpmm)
     m = round(1.5 * dpmm)                                 # margin
     n = len(qr_matrix(label.get("qr") or "x")) + 8        # modules incl. quiet zone
-    mag = max(1, min(10, int((H - 2 * m) / n)))
+    mag = max(1, min(10, int(min(H - 2 * m, H * QR_FRAC) / n)))
     qr_w = n * mag
+    qy = max(m, (H - qr_w) // 2)
     x_txt = m + qr_w + m
     tw = W - x_txt - m
-    h1 = max(18, round(H * 0.20))
-    h2 = max(14, round(H * 0.13))
+    h1 = max(20, round(H * 0.26))
+    h2 = max(16, round(H * 0.17))
     rows = [("title", h1), ("line2", h2), ("line3", h2)]
     lines = [f"^XA^CI28^PW{W}^LL{H}^LH0,0",
-             f"^FO{m},{m}^BQN,2,{mag}^FH^FDMA,{_zpl_text(label.get('qr', ''))}^FS"]
+             f"^FO{m},{qy}^BQN,2,{mag}^FH^FDMA,{_zpl_text(label.get('qr', ''))}^FS"]
+    if label.get("border"):                               # a frame inside the label edge, clear of the text
+        b, t = round(0.5 * dpmm), max(2, round(0.4 * dpmm))
+        lines.append(f"^FO{b},{b}^GB{W - 2 * b},{H - 2 * b},{t},B,0^FS")
     y = m + 2
     items = list(label.get("items") or [])
     if items:
+        h1, h2 = max(18, round(H * 0.19)), max(14, round(H * 0.13))
         rows = [("title", h1), ("line2", h2)]
     for key, h in rows:
         if label.get(key):
@@ -177,7 +186,7 @@ def zpl(label: dict, width_mm: float = 50.8, height_mm: float = 25.4, dpi: int =
             lines.append(f"^FO{x_txt},{y}^A0N,{h},{h}^FB{tw},{nlines},0,L^FH^FD{_zpl_text(label[key])}^FS")
             y += h * nlines + round(h * 0.25)
     if items:                                             # part names, one per line, as many as fit
-        hi = max(12, round(H * 0.10))
+        hi = max(14, round(H * 0.15))
         while hi > 12 and (H - m - y) // hi < min(len(items), 6):
             hi -= 1
         fit = fit_items(items, max(1, (H - m - y) // hi))
@@ -230,25 +239,35 @@ def paint(painter, label: dict, w_px: float, h_px: float):
     from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QColor, QFont
     painter.fillRect(QRectF(0, 0, w_px, h_px), QColor("white"))
+    if label.get("border"):                               # a frame inside the label edge, clear of the text
+        from PySide6.QtGui import QPen
+        t = max(1.0, h_px * 0.016)
+        b = h_px * 0.02 + t / 2
+        painter.save()
+        painter.setPen(QPen(QColor("black"), t))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawRoundedRect(QRectF(b, b, w_px - 2 * b, h_px - 2 * b), h_px * 0.03, h_px * 0.03)
+        painter.restore()
     mat = qr_matrix(label.get("qr") or "x")
     n = len(mat)
     m = h_px * 0.06
-    side = h_px - 2 * m
+    side = min(h_px - 2 * m, h_px * QR_FRAC, w_px * 0.4)   # QR at ~60 % of the height: more room for the words
+    qy = (h_px - side) / 2
     cell = side / (n + 2)
     painter.setPen(Qt.NoPen)
     painter.setBrush(QColor("black"))
     for r, row in enumerate(mat):
         for c, dark in enumerate(row):
             if dark:
-                painter.drawRect(QRectF(m + (c + 1) * cell, m + (r + 1) * cell, cell * 1.02, cell * 1.02))
-    x = m + side + m
+                painter.drawRect(QRectF(m + (c + 1) * cell, qy + (r + 1) * cell, cell * 1.02, cell * 1.02))
+    x = m + side + m * 0.6
     tw = w_px - x - m
     painter.setPen(QColor("black"))
     y = m
     from PySide6.QtGui import QFontMetricsF
     items = list(label.get("items") or [])
-    rows = ((("title", 0.15, True), ("line2", 0.10, False), ("line3", 0.10, False)) if items else
-            (("title", 0.20, True), ("line2", 0.13, False), ("line3", 0.13, False)))
+    rows = ((("title", 0.19, True), ("line2", 0.13, False), ("line3", 0.13, False)) if items else
+            (("title", 0.26, True), ("line2", 0.17, False), ("line3", 0.17, False)))
     for key, frac, bold in rows:
         if not label.get(key):
             continue
@@ -274,8 +293,8 @@ def paint(painter, label: dict, w_px: float, h_px: float):
     if items:                                             # every part's name: shrink to fit, then '+N more'
         avail = h_px - m - y
         f = QFont("Arial")
-        size = h_px * 0.10
-        lo = max(6.0, h_px * 0.055)
+        size = h_px * 0.15
+        lo = max(6.0, h_px * 0.07)
         while True:
             f.setPixelSize(max(6, int(size)))
             fm = QFontMetricsF(f)

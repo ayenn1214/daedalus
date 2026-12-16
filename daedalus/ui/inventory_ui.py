@@ -2023,9 +2023,11 @@ class InventoryPage(QWidget):
                                "Tick the fasteners (or any parts) that live in this bin"),
                         _small("Edit", lambda _=False, ll=l: self.edit_location(ll)),
                         _small("Delete", lambda _=False, ll=l: self.delete_location(ll), danger=True)]
-                rows.append([("🔒 " if lk else "") + (l.get("name") or "—")
+                rows.append([("🔒 " if lk else "") + ("▢ " if l.get("labelBorder") or l.get("wBin") else "")
+                             + (l.get("name") or "—")
                              + ("  (3 sections)" if l.get("sections") else ""), l.get("rack"),
-                             l.get("shelf"), l.get("binPosition"), size, assigned, _actions(*btns)])
+                             l.get("shelf"), (f"W{int(M.num(l.get('wNumber'), 1)):02d}" if l.get("wBin")
+                                              else l.get("binPosition")), size, assigned, _actions(*btns)])
             v.addWidget(self.table(["Name", "Rack", "Shelf", "Bin", "Size", "Assigned Part(s)", ""], rows, 5))
         else:
             v.addWidget(_muted("No bin locations set up yet."))
@@ -2035,11 +2037,17 @@ class InventoryPage(QWidget):
     def edit_location(self, loc):
         d = D.LocationDialog(loc, self)
         if d.exec():
+            vals = d.values()
             if loc:
-                loc.update(d.values())
+                loc.update(vals)
             else:
-                self.inv.locations.append({"id": M.uid(), **d.values()})
-            self.commit("Location saved")
+                loc = {"id": M.uid(), **vals}
+                self.inv.locations.append(loc)
+            for k in ("wBin", "labelBorder"):
+                if not loc.get(k):
+                    loc.pop(k, None)
+            self.inv.fix_w_bins()
+            self.commit("Location saved" + (f" — W bin {M.bin_serial(loc)}" if loc.get("wBin") else ""))
 
     def toggle_bin_lock(self, loc):
         from PySide6.QtWidgets import QInputDialog

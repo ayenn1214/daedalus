@@ -10,7 +10,7 @@ import os
 import re
 from pathlib import Path
 
-from .model import TYPE_LABEL, Inventory, generate_bin_serial, num, parse_date, today
+from .model import TYPE_LABEL, Inventory, bin_serial, num, parse_date, today
 
 
 # ------------------------------------------------------------------ periods
@@ -309,7 +309,7 @@ def binning_rows(inv: Inventory, rack: str | None = None, include_empty: bool = 
     for loc in inv.sorted_locations():
         if rack and loc.get("rack") != rack:
             continue
-        serial = generate_bin_serial(loc.get("rack"), loc.get("shelf"), loc.get("binPosition"))
+        serial = bin_serial(loc)
         secs = list("abc") if loc.get("sections") else [None]
         for sec in secs:
             parts = inv.parts_at(loc["id"], sec)

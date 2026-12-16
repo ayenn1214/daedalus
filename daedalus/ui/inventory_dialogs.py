@@ -989,19 +989,47 @@ class LocationDialog(_Base):
         self.name = QLineEdit(l.get("name") or "")
         self.name.setPlaceholderText("Custom name, or generate a serial")
         gen = QPushButton("Generate")
-        gen.clicked.connect(lambda: self.name.setText(M.generate_bin_serial(self.rack.currentText(),
-                                                                            self.shelf.currentData(),
-                                                                            self.pos.currentData())))
+        gen.clicked.connect(lambda: self.name.setText(self.serial()))
         nm.addWidget(self.name)
         nm.addWidget(gen)
         self.sections = QCheckBox("Split into 3 sections (.a / .b / .c), each its own location")
         self.sections.setChecked(bool(l.get("sections")))
+        self.border = QCheckBox("Border on its label")
+        self.border.setToolTip("Bin labels for this bin print with a frame around the edge")
+        self.border.setChecked(bool(l.get("labelBorder") or l.get("wBin")))
+        self._loc = l
+        self.wbin = QCheckBox("Out of sequence — W bin (no bin position; its own W number, e.g. A2-W01)")
+        self.wbin.setToolTip("Only for bins with a label border. A W bin sorts after the shelf's numbered bins and "
+                             "its label always prints with a border.")
+        self.wbin.setChecked(bool(l.get("wBin")))
+        self.border.toggled.connect(self._w_state)
+        self.wbin.toggled.connect(self._w_state)
         for lab, w in (("Rack", self.rack), ("Shelf", self.shelf), ("Bin size", self.size), ("Bin position", self.pos)):
             f.addRow(lab, w)
         f.addRow("Bin name", nm)
         f.addRow(self.sections)
+        f.addRow(self.border)
+        f.addRow(self.wbin)
         self.lay.addLayout(f)
+        self._w_state()
         self.finish()
+
+    def _w_state(self, *_):
+        if not self.border.isChecked() and self.wbin.isChecked():
+            self.wbin.setChecked(False)                   # only a bordered bin can be a W bin
+        self.wbin.setEnabled(self.border.isChecked())
+        self.pos.setEnabled(not self.wbin.isChecked())
+
+    def serial(self) -> str:
+        if self.wbin.isChecked():
+            inv = getattr(self.parent(), "inv", None)
+            same = (str(self._loc.get("rack")) == self.rack.currentText()
+                    and int(M.num(self._loc.get("shelf"))) == int(M.num(self.shelf.currentData())))
+            w = (self._loc.get("wNumber") if self._loc.get("wBin") and same else None) or (
+                inv.next_w_number(self.rack.currentText(), self.shelf.currentData(), self._loc.get("id"))
+                if inv is not None else 1)
+            return M.generate_bin_serial(self.rack.currentText(), self.shelf.currentData(), None, w)
+        return M.generate_bin_serial(self.rack.currentText(), self.shelf.currentData(), self.pos.currentData())
 
     def _positions(self, keep=None):
         self.pos.clear()
@@ -1013,7 +1041,8 @@ class LocationDialog(_Base):
     def values(self):
         return {"rack": self.rack.currentText().strip(), "shelf": self.shelf.currentData(),
                 "binSize": self.size.currentData(), "binPosition": self.pos.currentData(),
-                "name": self.name.text().strip(), "sections": self.sections.isChecked()}
+                "name": self.name.text().strip(), "sections": self.sections.isChecked(),
+                "labelBorder": self.border.isChecked() or self.wbin.isChecked(), "wBin": self.wbin.isChecked()}
 
 
 class VendorDialog(_Base):

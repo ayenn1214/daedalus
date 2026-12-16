@@ -318,9 +318,25 @@ def bin_positions(size_id):
     return list(range(1, (size["maxPos"] if size else 12) + 1))
 
 
-def generate_bin_serial(rack, shelf, pos) -> str:
+def generate_bin_serial(rack, shelf, pos, w: int | None = None) -> str:
+    """A2-03 for rack A, shelf 2, bin 3; A2-W01 for the first W bin (out of sequence) on that shelf."""
     letter = re.sub(r"^Rack\s*", "", rack or "", flags=re.I).strip() or "X"
+    if w is not None:
+        return f"{letter}{shelf}-W{int(w or 1):02d}"
     return f"{letter}{shelf}-{int(pos or 1):02d}"
+
+
+# ---- W bins: a bordered bin taken out of the rack / shelf / position sequence. It has no bin position; it gets its
+# own W number on its shelf (W01, W02 …), a W serial (A2-W01), sorts after the shelf's numbered bins and its label
+# always prints with a border.
+def is_w_bin(loc) -> bool:
+    return bool(loc and loc.get("wBin"))
+
+
+def bin_serial(loc) -> str:
+    """The bin's serial: A2-03, or A2-W01 for a W bin."""
+    return generate_bin_serial(loc.get("rack"), loc.get("shelf"), loc.get("binPosition"),
+                               int(num(loc.get("wNumber"), 1)) if is_w_bin(loc) else None)
 
 
 def length_key(v) -> float:
@@ -1109,7 +1125,8 @@ class Inventory:
         if loc.get("name"):
             return loc["name"]
         sz = {"small": "S", "large": "L"}.get(loc.get("binSize"), "")
-        return f"{loc.get('rack')} · Shelf {loc.get('shelf')} · Bin {loc.get('binPosition')}" + (f" ({sz})" if sz else "")
+        where = (f"W{int(num(loc.get('wNumber'), 1)):02d}" if is_w_bin(loc) else f"Bin {loc.get('binPosition')}")
+        return f"{loc.get('rack')} · Shelf {loc.get('shelf')} · {where}" + (f" ({sz})" if sz else "")
 
     def location_label_for(self, loc_id) -> str:
         if not loc_id:
@@ -1131,8 +1148,48 @@ class Inventory:
         return opts
 
     def sorted_locations(self):
-        return sorted(self.locations, key=lambda l: (str(l.get("rack")), int(num(l.get("shelf"))),
-                                                     int(num(l.get("binPosition")))))
+        """Rack, shelf, then the numbered bins in position order, then the shelf's W bins in W order."""
+        return sorted(self.locations, key=lambda l: (str(l.get("rack")), int(num(l.get("shelf"))), is_w_bin(l),
+                                                     int(num(l.get("wNumber") if is_w_bin(l) else
+                                                             l.get("binPosition")))))
+
+    def next_w_number(self, rack, shelf, exclude_id=None) -> int:
+        """The next free W number on a rack's shelf."""
+        used = {int(num(l.get("wNumber"))) for l in self.locations if is_w_bin(l) and l.get("id") != exclude_id
+                and str(l.get("rack")) == str(rack) and int(num(l.get("shelf"))) == int(num(shelf))}
+        n = 1
+        while n in used:
+            n += 1
+        return n
+
+    def set_w_bin(self, loc_id, on: bool = True) -> dict:
+        """Take a bordered bin out of the sequence as a W bin (its own W number), or put it back in sequence."""
+        loc = self.location(loc_id)
+        if loc is None:
+            raise ValueError(f"No bin location {loc_id}")
+        if on:
+            if not loc.get("labelBorder"):
+                raise ValueError(f"{self.location_label(loc)} has no label border — only bordered bins can be W bins")
+            if not is_w_bin(loc) or not loc.get("wNumber"):
+                loc["wNumber"] = self.next_w_number(loc.get("rack"), loc.get("shelf"), loc["id"])
+            loc["wBin"] = True
+        else:
+            loc.pop("wBin", None)
+            loc.pop("wNumber", None)
+        return loc
+
+    def fix_w_bins(self):
+        """After an edit: W bins keep a free W number on their (maybe new) shelf; non-W bins carry none."""
+        for loc in self.locations:
+            if is_w_bin(loc):
+                loc["labelBorder"] = True
+                clash = any(l is not loc and is_w_bin(l) and str(l.get("rack")) == str(loc.get("rack"))
+                            and int(num(l.get("shelf"))) == int(num(loc.get("shelf")))
+                            and int(num(l.get("wNumber"))) == int(num(loc.get("wNumber"))) for l in self.locations)
+                if not loc.get("wNumber") or clash:
+                    loc["wNumber"] = self.next_w_number(loc.get("rack"), loc.get("shelf"), loc["id"])
+            else:
+                loc.pop("wNumber", None)
 
     # ---- bin lock: a locked bin takes no new parts — nothing can be assigned to it until it's unlocked. Parts
     # already in it stay (and can still be moved out); counts, use, receive, editing the bin all work.

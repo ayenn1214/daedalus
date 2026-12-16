@@ -216,14 +216,45 @@ class PrintersDialog(QDialog):
 
 
 class PrintLabelsDialog(QDialog):
-    def __init__(self, labels: list[dict], parent=None):
+    def __init__(self, labels: list[dict], parent=None, inv=None):
         super().__init__(parent)
         self.labels = labels
+        self.inv = inv
+        self.changed = False                          # bin label borders changed (saved on the bins)
+        self.shown = 0                                # which label the single-label preview shows
         self.setWindowTitle(f"Print {len(labels)} label{'s' if len(labels) != 1 else ''}")
         v = QVBoxLayout(self)
         self.preview = QLabel()
         self.preview.setAlignment(Qt.AlignCenter)
         v.addWidget(self.preview)
+        self.bins = None
+        if any(lab.get("bin_id") for lab in labels):     # bin labels: border, and W (out of sequence) for bordered bins
+            from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableWidget, QTableWidgetItem
+            hint = QLabel("Border prints a frame on the bin's label. A bordered bin can leave the numbering as a "
+                          "W bin (A2-W01). Both are saved on the bin.")
+            hint.setWordWrap(True)
+            v.addWidget(hint)
+            self.bins = QTableWidget(len(labels), 3)
+            self.bins.setHorizontalHeaderLabels(["Bin", "Border", "W bin"])
+            self.bins.verticalHeader().hide()
+            self.bins.setSelectionBehavior(QAbstractItemView.SelectRows)
+            self.bins.setEditTriggers(QAbstractItemView.NoEditTriggers)
+            hh = self.bins.horizontalHeader()
+            hh.setSectionResizeMode(0, QHeaderView.Stretch)
+            for c in (1, 2):
+                hh.setSectionResizeMode(c, QHeaderView.ResizeToContents)
+            self.bins.setMaximumHeight(200)
+            self._fill_bins()
+            self.bins.itemChanged.connect(self._bin_item_changed)
+            self.bins.currentCellChanged.connect(lambda r, *_: self._show_label(r))
+            v.addWidget(self.bins)
+            br = QHBoxLayout()
+            for text, on in (("Border on all", True), ("Border on none", False)):
+                b = QPushButton(text)
+                b.clicked.connect(lambda _=False, o=on: self.set_borders(o))
+                br.addWidget(b)
+            br.addStretch(1)
+            v.addLayout(br)
         f = QFormLayout()
         self.pr = QComboBox()
         ps = L.printers()
@@ -271,6 +302,85 @@ class PrintLabelsDialog(QDialog):
     def sheet(self) -> str | None:
         return self.layout_.currentData()
 
+    # ---- bin label borders and W bins
+    def _loc(self, i: int):
+        bid = self.labels[i].get("bin_id")
+        return next((x for x in getattr(self.inv, "locations", []) or [] if x.get("id") == bid), None)
+
+    def _refresh_label(self, i: int):
+        loc = self._loc(i)
+        if loc is not None and self.inv is not None:
+            new = L.bin_label(self.inv, loc)
+            self.labels[i].clear()
+            self.labels[i].update(new)
+
+    def _fill_bins(self):
+        from PySide6.QtWidgets import QTableWidgetItem
+        self.bins.blockSignals(True)
+        for i, lab in enumerate(self.labels):
+            name = QTableWidgetItem(lab.get("title") or "?")
+            name.setData(Qt.UserRole, i)
+            self.bins.setItem(i, 0, name)
+            for c, on, ok in ((1, lab.get("border"), not lab.get("w_bin")), (2, lab.get("w_bin"), lab.get("border"))):
+                it = QTableWidgetItem()
+                fl = Qt.ItemIsUserCheckable | Qt.ItemIsSelectable
+                if ok:
+                    fl |= Qt.ItemIsEnabled
+                it.setFlags(fl)
+                it.setCheckState(Qt.Checked if on else Qt.Unchecked)
+                it.setToolTip("A W bin always has a border" if c == 1 and not ok else
+                              "Tick Border first — only bordered bins can be W bins" if c == 2 and not ok else
+                              "Out of sequence: its own W number on the shelf" if c == 2 else "Frame on the label")
+                self.bins.setItem(i, c, it)
+        self.bins.blockSignals(False)
+
+    def set_border(self, i: int, on: bool):
+        lab = self.labels[i]
+        if bool(lab.get("border")) == on or (lab.get("w_bin") and not on):
+            return
+        loc = self._loc(i)
+        if loc is not None:
+            if on:
+                loc["labelBorder"] = True
+            else:
+                loc.pop("labelBorder", None)
+            self.changed = True
+            self._refresh_label(i)
+        else:
+            lab["border"] = on
+
+    def set_w(self, i: int, on: bool):
+        loc = self._loc(i)
+        if loc is None or self.inv is None or bool(loc.get("wBin")) == on:
+            return
+        try:
+            self.inv.set_w_bin(loc["id"], on)
+        except ValueError as e:
+            return QMessageBox.warning(self, "W bin", str(e))
+        self.changed = True
+        self._refresh_label(i)
+
+    def set_borders(self, on: bool):
+        if self.bins is None:
+            return
+        for i in range(len(self.labels)):
+            self.set_border(i, on)
+        self._fill_bins()
+        self.show_preview()
+
+    def _bin_item_changed(self, it):
+        r, c = it.row(), it.column()
+        on = it.checkState() == Qt.Checked
+        (self.set_border if c == 1 else self.set_w)(r, on)
+        self._fill_bins()
+        self.shown = r
+        self.show_preview()
+
+    def _show_label(self, row):
+        if row is not None and row >= 0:
+            self.shown = row
+            self.show_preview()
+
     def _printer_changed(self):
         p = self.pr.currentData() or {}
         k = p.get("kind")
@@ -296,7 +406,8 @@ class PrintLabelsDialog(QDialog):
             self.preview.setPixmap(QPixmap.fromImage(img).scaledToHeight(min(420, img.height()),
                                                                          Qt.SmoothTransformation))
             return
-        img = L.image(self.labels[0], float(p.get("width_mm") or 50.8), float(p.get("height_mm") or 25.4), 150)
+        img = L.image(self.labels[min(self.shown, len(self.labels) - 1)], float(p.get("width_mm") or 50.8),
+                      float(p.get("height_mm") or 25.4), 150)
         self.preview.setPixmap(QPixmap.fromImage(img).scaledToWidth(min(420, img.width()), Qt.SmoothTransformation))
 
     def go(self):
@@ -329,4 +440,10 @@ def print_bins(parent, inv, locs=None):
     labs = [L.bin_label(inv, x) for x in locs]
     if not labs:
         return QMessageBox.information(parent, "Bin labels", "No bins (locations) yet.")
-    PrintLabelsDialog(labs, parent).exec()
+    d = PrintLabelsDialog(labs, parent, inv=inv)
+    d.exec()
+    if d.changed and hasattr(parent, "commit"):           # borders are saved on the bins, printed or not
+        n = sum(1 for x in locs if x.get("labelBorder") or x.get("wBin"))
+        w = sum(1 for x in locs if x.get("wBin"))
+        parent.commit(f"Bin labels saved — {n} bordered, {w} W bin{'s' if w != 1 else ''}")
+    return d

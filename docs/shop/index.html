@@ -368,7 +368,7 @@ const OPEN_PO = ['Ordered', 'Partial', 'Shipped', 'Backordered'];
 function locLabel(id) {
   if (!id) return '';
   const [base, section] = String(id).split('::'); const l = D.locations.get(base); if (!l) return '';
-  const name = l.name || `${l.rack} · Shelf ${l.shelf} · Bin ${l.binPosition}`;
+  const name = l.name || `${l.rack} · Shelf ${l.shelf} · ` + (l.wBin ? 'W' + String(num(l.wNumber) || 1).padStart(2, '0') : `Bin ${l.binPosition}`);
   return section ? `${name}.${section}` : name;
 }
 function quality(p) { if (!p) return 'common'; if (p.isWeldment || p.isAssembly) return 'epic';
@@ -920,7 +920,7 @@ function checkMove(p, to) {                   // a locked bin takes no new parts
 }
 const inBin = (p, id) => binKey(p.locationId) === id;
 const cmpN = (a, b) => String(a == null ? '' : a).localeCompare(String(b == null ? '' : b), undefined, {numeric: true});
-function sortedLocs() { return [...D.locations.values()].sort((a, b) => cmpN(a.rack, b.rack) || num(a.shelf) - num(b.shelf) || cmpN(a.binPosition, b.binPosition) || locLabel(a.id).localeCompare(locLabel(b.id))); }
+function sortedLocs() { return [...D.locations.values()].sort((a, b) => cmpN(a.rack, b.rack) || num(a.shelf) - num(b.shelf) || (!!a.wBin - !!b.wBin) || (a.wBin ? num(a.wNumber) - num(b.wNumber) : cmpN(a.binPosition, b.binPosition)) || locLabel(a.id).localeCompare(locLabel(b.id))); }
 function binParts(id) {
   return [...D.parts.values()].filter(p => !p.discontinued && (id ? inBin(p, id) : !D.locations.get(binKey(p.locationId))))
     .sort((a, b) => cmpN(String(a.locationId || ''), String(b.locationId || '')) || (a.partNumber || '~' + a.name).localeCompare(b.partNumber || '~' + b.name));
@@ -1011,11 +1011,13 @@ function binFormSheet(l) {
   sheet(`<form id="binform" data-id="${esc(l ? l.id : '')}" style="display:grid;gap:10px"><h2 style="margin:0">${l ? 'Edit bin' : 'New bin'}</h2>
     <div class="grid2"><div class="field"><label for="b-rack">Rack</label><input id="b-rack" value="${esc(v.rack || '')}" required autocomplete="off"></div>
       <div class="field"><label for="b-shelf">Shelf</label><input id="b-shelf" type="number" inputmode="numeric" min="0" value="${esc(v.shelf ?? '')}" required></div></div>
-    <div class="grid2"><div class="field"><label for="b-pos">Bin position</label><input id="b-pos" type="number" inputmode="numeric" min="0" value="${esc(v.binPosition ?? '')}" required></div>
+    <div class="grid2"><div class="field"><label for="b-pos">Bin position</label><input id="b-pos" type="number" inputmode="numeric" min="0" value="${esc(v.binPosition ?? '')}"></div>
       <div class="field"><label for="b-size">Size</label><select id="b-size">${BIN_SIZES.map(b => `<option value="${b.id}" ${b.id === v.binSize ? 'selected' : ''}>${esc(b.label)}</option>`).join('')}</select></div></div>
     <div class="field"><label for="b-name">Name (optional — shown instead of rack · shelf · bin)</label><input id="b-name" value="${esc(v.name || '')}" autocomplete="off"></div>
     <div class="field"><label for="b-desc">Notes</label><textarea id="b-desc" rows="2">${esc(v.description || '')}</textarea></div>
     <label class="toggle"><input type="checkbox" id="b-sec" ${v.sections ? 'checked' : ''}> Split into sections a · b · c</label>
+    <label class="toggle"><input type="checkbox" id="b-border" ${v.labelBorder || v.wBin ? 'checked' : ''}> Border on its label</label>
+    <label class="toggle"><input type="checkbox" id="b-w" ${v.wBin ? 'checked' : ''}> Out of sequence — W bin (own W number, e.g. A2-W01; needs a border)</label>
     <div class="row"><button type="button" class="btn" data-act="closesheet">Cancel</button><button class="btn primary" style="margin-left:auto">${l ? 'Save' : 'Add bin'}</button></div>
     <div class="hint">Saved to the team server — Daedalus shows it right away.</div></form>`);
 }
@@ -1301,11 +1303,16 @@ document.addEventListener('submit', async e => {
   if (f.id === 'binform') {
     const g = id => document.getElementById(id).value.trim(), id = f.dataset.id;
     const rack = g('b-rack'), shelf = g('b-shelf'), pos = g('b-pos'), size = g('b-size');
-    if (!rack || shelf === '' || pos === '') { toast('Rack, shelf and bin position'); return; }
-    const dup = [...D.locations.values()].find(l => l.id !== id && String(l.rack) === rack && num(l.shelf) === num(shelf) && num(l.binPosition) === num(pos) && (l.binSize || 'small') === size);
+    const border = document.getElementById('b-border').checked, wb = border && document.getElementById('b-w').checked;
+    if (!rack || shelf === '' || (pos === '' && !wb)) { toast('Rack, shelf and bin position'); return; }
+    const dup = !wb && [...D.locations.values()].find(l => l.id !== id && !l.wBin && String(l.rack) === rack && num(l.shelf) === num(shelf) && num(l.binPosition) === num(pos) && (l.binSize || 'small') === size);
+    let wNumber = null;
+    if (wb) { const old = id && D.locations.get(id); const used = new Set([...D.locations.values()].filter(l => l.id !== id && l.wBin && String(l.rack) === rack && num(l.shelf) === num(shelf)).map(l => num(l.wNumber)));
+      const same = old && old.wBin && String(old.rack) === rack && num(old.shelf) === num(shelf);
+      if (same && !used.has(num(old.wNumber))) wNumber = num(old.wNumber); else { wNumber = 1; while (used.has(wNumber)) wNumber++; } }
     if (dup) { toast('That bin already exists: ' + locLabel(dup.id)); return; }
-    const fields = {rack, shelf: Math.round(num(shelf)), binPosition: Math.round(num(pos)), binSize: size, name: g('b-name'), description: g('b-desc'),
-      sections: document.getElementById('b-sec').checked, updatedAt: Date.now()};
+    const fields = {rack, shelf: Math.round(num(shelf)), binPosition: wb && pos === '' ? null : Math.round(num(pos)), binSize: size, name: g('b-name'), description: g('b-desc'),
+      sections: document.getElementById('b-sec').checked, labelBorder: border || wb, wBin: wb, wNumber: wb ? wNumber : null, updatedAt: Date.now()};
     run(f.querySelector('.primary'), async () => {
       if (id) { await patchRecord('locations', id, x => ({...x, ...fields})); closeSheet(); toast('Bin saved'); render(); return; }
       const rec = await insertRecord('locations', {id: uid(), ...fields}); closeSheet(); toast('Bin added: ' + locLabel(rec.id));
