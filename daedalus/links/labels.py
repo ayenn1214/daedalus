@@ -15,6 +15,7 @@ opens DIMS Mobile on that part (its projects, bin, stock) or bin; DIMS Mobile's 
 """
 from __future__ import annotations
 
+import re
 import socket
 import sys
 from pathlib import Path
@@ -75,7 +76,95 @@ def set_qr_url(url: str):
     set_json_setting("labels/qr_url", url)
 
 
-QR_FRAC = 0.6                                             # QR code side as a share of the label height
+QR_FRAC = 0.45                                            # QR code side as a share of the label height
+
+# Thread family → border colour (office / sheet printers) and the corner tag every printer prints.
+FAMILIES = {"metric": ("METRIC", "#D32F2F"), "imperial": ("IMP", "#1E5BD8"), "unc": ("UNC", "#2E9E44"),
+            "unf": ("UNF", "#F07D00"), "mixed": ("MIX", "#222222")}
+KEY_SEP = "\t"                                             # item text: key info (size × length) TAB the rest
+
+_NO_THREAD = re.compile(r"\b(washer|spacer|shim|pin|ring|rivet|bushing|grommet|clip)\b", re.I)
+_IMP_SIZE = re.compile(r'(#\d+|\d+-\d+/\d+|\d+/\d+|\d+(?:\.\d+)?)"?')
+
+
+def _tpi_key(size: str) -> str:
+    """'3/8' / '3/8"' / '#10' → the UNC/UNF table key."""
+    size = size.strip().rstrip('"')
+    return size if size.startswith("#") else size + '"'
+
+
+def thread_family(p) -> str | None:
+    """metric | unc | unf | imperial (inch, not threaded: washers, pins …) | None (not a fastener / unknown)."""
+    from ..inventory import model as M
+    ts = str(p.get("threadStandard") or "")
+    size = str(p.get("size") or "").strip()
+    name = str(p.get("name") or "")
+    text = f"{size} {name} {p.get('category') or ''} {p.get('headStyle') or ''}"
+    if ts.startswith("Metric") or re.match(r"^M\d", size) or re.search(r"\bM\d+(\s*x\s*[\d.]+)?\b", name):
+        return "metric"
+    imperial = bool(size and not re.match(r"^M\d", size)) or bool(re.search(r'(#\d+|\d+/\d+)', name))
+    if not imperial and not ts.startswith("Imperial"):
+        return None
+    if _NO_THREAD.search(text) or p.get("category") == "Washer":
+        return "imperial"
+    if "UNF" in ts or re.search(r"\bUNF\b", name):
+        return "unf"
+    if "UNC" in ts and size:
+        return "unc"
+    m = re.search(r'(#\d+|\d+(?:-\d+/\d+)?(?:/\d+)?)"?\s*-\s*(\d+)\b', name)      # 3/8-16 → TPI 16
+    if m:
+        k, tpi = _tpi_key(m.group(1)), int(m.group(2))
+        if M.UNC_TPI.get(k) == tpi:
+            return "unc"
+        if M.UNF_TPI.get(k) == tpi:
+            return "unf"
+    if re.search(r"\bUNC\b", name) or "UNC" in ts:
+        return "unc"
+    return "imperial"
+
+
+def _clean(t: str) -> str:
+    t = re.sub(r"\bSAE\b", "", t)                       # the SAE tag adds nothing on a label
+    return re.sub(r"\s{2,}", " ", t).strip(" ,-·")
+
+
+def fastener_text(p) -> str:
+    """'3/8-16 × 1"<TAB>HHCS FT' — size and length first (printed large and bold), then the rest; plain name for
+    parts that aren't fasteners."""
+    from ..inventory import model as M
+    name = str(p.get("name") or p.get("partNumber") or "?")
+    fam = thread_family(p)
+    if fam is None:
+        return _clean(name)
+    size, length = str(p.get("size") or "").strip(), str(p.get("length") or "").strip()
+    rest = name
+    if size:
+        callout = M.size_callout(size, p.get("threadStandard") or "")
+        key = re.sub(r"\s*\b(UNC|UNF)\b", "", callout) if fam in ("unc", "unf", "metric") else size
+        key = key.replace('"-', "-")                      # 3/8"-16 → 3/8-16
+        for t in (callout, key, size, size.rstrip('"')):
+            if t:
+                rest = rest.replace(t, " ")
+    else:
+        m = re.search(r'(M\d+(?:\s*x\s*[\d.]+)?|(?:#\d+|\d+(?:-\d+/\d+)?(?:/\d+)?)"?(?:\s*-\s*\d+)?)', name)
+        if not m:
+            return _clean(name)
+        key = m.group(1).replace(" ", "")
+        rest = rest.replace(m.group(1), " ")
+    if not length:
+        lm = re.search(r'\bx\s*([\d][\d\-/\.]*\s*(?:mm|")?)', rest)
+        if lm:
+            length = lm.group(1).strip()
+    if length:
+        rest = re.sub(r'\bx\s*' + re.escape(length) + r'(mm|")?', " ", rest)
+        unit = "" if re.search(r'(mm|")$', length) else ("mm" if fam == "metric" else '"')
+        key = f"{key} × {length}{unit}"
+    rest = re.sub(r"\b(UNC|UNF)\b", "", rest)
+    return key + KEY_SEP + _clean(rest)
+
+
+def plain(item: str) -> str:
+    return item.replace(KEY_SEP, "  ")
 
 
 def qr_payload(kind: str, rid: str, base: str | None = None) -> str:
@@ -114,7 +203,7 @@ def bin_label(inv, loc) -> dict:
         sec = str(p.get("locationId") or "").partition("::")[2]
         return (sec, (p.get("size") or "~").lower(), M.length_key(p.get("length")), (p.get("name") or "").lower())
     items = []
-    nm = lambda p: p.get("name") or p.get("partNumber") or "?"
+    nm = fastener_text
     ordered = sorted(here, key=key)
     if loc.get("sections"):                               # every section, .a / .b / .c, even when it's empty
         for sec in "abc":
@@ -123,9 +212,12 @@ def bin_label(inv, loc) -> dict:
         items += [nm(p) for p in ordered if not str(p.get("locationId") or "").partition("::")[2]]
     else:
         items = [nm(p) for p in ordered]
+    fams = {thread_family(p) for p in here} - {None}
+    family = (fams.pop() if len(fams) == 1 else "mixed") if fams else None
     return {"qr": qr_payload("bin", loc["id"]), "title": name, "line2": loc.get("description", "") or "",
             "items": items, "line3": "" if items else "Empty", "bin_id": loc["id"],
-            "border": bool(loc.get("labelBorder") or loc.get("wBin")), "w_bin": bool(loc.get("wBin"))}
+            "border": bool(loc.get("labelBorder") or loc.get("wBin")), "w_bin": bool(loc.get("wBin")),
+            "family": family}
 
 
 def fit_items(items: list[str], max_lines: int) -> list[str]:
@@ -183,21 +275,30 @@ def zpl(label: dict, width_mm: float = 50.8, height_mm: float = 25.4, dpi: int =
         lines.append(f"^FO{b},{b}^GB{W - 2 * b},{H - 2 * b},{t},B,0^FS")
     y = m + 2
     items = list(label.get("items") or [])
+    fam = FAMILIES.get(label.get("family") or "") if label.get("bin_id") else None
+    if fam:                                               # family tag under the QR, white on black
+        th = max(16, round(H * 0.14))
+        tw_ = max(qr_w, round(th * 0.62 * len(fam[0]) + th * 0.5))
+        ty = min(H - m - th, qy + qr_w + round(0.5 * dpmm))
+        lines.append(f"^FO{m},{ty}^GB{tw_},{th},{th},B,1^FS")
+        lines.append(f"^FO{m},{ty + round(th * 0.12)}^A0N,{round(th * 0.8)},{round(th * 0.8)}^FB{tw_},1,0,C^FR"
+                     f"^FD{fam[0]}^FS")
     if items:
-        h1, h2 = max(18, round(H * 0.19)), max(14, round(H * 0.13))
+        h1, h2 = max(16, round(H * 0.15)), max(14, round(H * 0.12))
         rows = [("title", h1), ("line2", h2)]
     for key, h in rows:
         if label.get(key):
             nlines = 2 if key == "title" and not items else 1
-            lines.append(f"^FO{x_txt},{y}^A0N,{h},{h}^FB{tw},{nlines},0,L^FH^FD{_zpl_text(label[key])}^FS")
+            txt = _clean(label[key]) if key == "title" else label[key]
+            lines.append(f"^FO{x_txt},{y}^A0N,{h},{h}^FB{tw},{nlines},0,L^FH^FD{_zpl_text(txt)}^FS")
             y += h * nlines + round(h * 0.25)
     if items:                                             # part names, one per line, as many as fit
-        hi = max(14, round(H * 0.15))
+        hi = max(14, round(H * 0.21))
         while hi > 12 and (H - m - y) // hi < min(len(items), 6):
             hi -= 1
         fit = fit_items(items, max(1, (H - m - y) // hi))
         lines.append(f"^FO{x_txt},{y}^A0N,{hi},{hi}^FB{tw},{len(fit)},0,L^FH^FD"
-                     + "\\&".join(_zpl_text(t) for t in fit) + "^FS")
+                     + "\\&".join(_zpl_text(plain(t).replace(" × ", " x ")) for t in fit) + "^FS")
     lines.append(f"^PQ{max(1, int(copies))}^XZ")
     return "\n".join(lines)
 
@@ -241,23 +342,26 @@ def send_raw(address: str, data: bytes, timeout: float = 10.0, connect=socket.cr
 
 # ------------------------------------------------------------------ drawn labels (driver printers, PDF)
 def paint(painter, label: dict, w_px: float, h_px: float):
-    """Draw a label with a QPainter into a w×h pixel box."""
+    """Draw a label with a QPainter into a w×h pixel box: a small QR code, the title, and — on bin labels — each
+    part with its key info (size × length) large and bold. A bordered bin label's frame is coloured by thread family
+    (red metric, blue inch, green UNC, orange UNF) with the family tagged in the corner."""
     from PySide6.QtCore import QRectF, Qt
-    from PySide6.QtGui import QColor, QFont
+    from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPen
     painter.fillRect(QRectF(0, 0, w_px, h_px), QColor("white"))
+    fam = FAMILIES.get(label.get("family") or "")
+    ink = QColor(fam[1]) if fam and label.get("border") else QColor("black")
     if label.get("border"):                               # a frame inside the label edge, clear of the text
-        from PySide6.QtGui import QPen
-        t = max(1.0, h_px * 0.016)
+        t = max(1.0, h_px * 0.022)
         b = h_px * 0.02 + t / 2
         painter.save()
-        painter.setPen(QPen(QColor("black"), t))
+        painter.setPen(QPen(ink, t))
         painter.setBrush(Qt.NoBrush)
-        painter.drawRoundedRect(QRectF(b, b, w_px - 2 * b, h_px - 2 * b), h_px * 0.03, h_px * 0.03)
+        painter.drawRoundedRect(QRectF(b, b, w_px - 2 * b, h_px - 2 * b), h_px * 0.035, h_px * 0.035)
         painter.restore()
     mat = qr_matrix(label.get("qr") or "x")
     n = len(mat)
-    m = h_px * 0.06
-    side = min(h_px - 2 * m, h_px * QR_FRAC, w_px * 0.4)   # QR at ~60 % of the height: more room for the words
+    m = h_px * 0.07
+    side = min(h_px - 2 * m, h_px * QR_FRAC, w_px * 0.3)  # a small QR: the words get the room
     qy = (h_px - side) / 2
     cell = side / (n + 2)
     painter.setPen(Qt.NoPen)
@@ -266,13 +370,32 @@ def paint(painter, label: dict, w_px: float, h_px: float):
         for c, dark in enumerate(row):
             if dark:
                 painter.drawRect(QRectF(m + (c + 1) * cell, qy + (r + 1) * cell, cell * 1.02, cell * 1.02))
-    x = m + side + m * 0.6
+    tag_w = 0.0
+    if fam and label.get("items") is not None and label.get("bin_id"):   # family tag, bottom left under the QR
+        f = QFont("Arial")
+        f.setBold(True)
+        px = h_px * 0.11
+        while True:                                       # fit the tag to the QR's width
+            f.setPixelSize(max(6, int(px)))
+            fm = QFontMetricsF(f)
+            if fm.horizontalAdvance(fam[0]) + h_px * 0.05 <= side or px <= h_px * 0.06:
+                break
+            px *= 0.92
+        tw_, th_ = min(side, fm.horizontalAdvance(fam[0]) + h_px * 0.06), h_px * 0.14
+        r = QRectF(m + (side - tw_) / 2, min(h_px - m - th_ * 0.6, qy + side + h_px * 0.01), tw_, th_)
+        r.moveTop(min(r.top(), h_px - m * 0.7 - th_))
+        painter.setBrush(QColor(fam[1]))
+        painter.drawRoundedRect(r, th_ * 0.25, th_ * 0.25)
+        painter.setPen(QColor("white"))
+        painter.setFont(f)
+        painter.drawText(r, int(Qt.AlignCenter), fam[0])
+        tag_w = tw_
+    x = m + max(side, tag_w) + m * 0.6
     tw = w_px - x - m
     painter.setPen(QColor("black"))
     y = m
-    from PySide6.QtGui import QFontMetricsF
     items = list(label.get("items") or [])
-    rows = ((("title", 0.19, True), ("line2", 0.13, False), ("line3", 0.13, False)) if items else
+    rows = ((("title", 0.14, True), ("line2", 0.11, False), ("line3", 0.11, False)) if items else
             (("title", 0.26, True), ("line2", 0.17, False), ("line3", 0.17, False)))
     for key, frac, bold in rows:
         if not label.get(key):
@@ -283,39 +406,55 @@ def paint(painter, label: dict, w_px: float, h_px: float):
         f = QFont("Arial")
         f.setBold(bold)
         size = h_px * frac
+        txt0 = _clean(label[key]) if key == "title" else label[key]
         while True:                                       # shrink until it fits its lines
             f.setPixelSize(max(6, int(size)))
-            br = QFontMetricsF(f).boundingRect(QRectF(0, 0, tw, 10 * box_h), int(Qt.AlignLeft) | wrap, label[key])
+            br = QFontMetricsF(f).boundingRect(QRectF(0, 0, tw, 10 * box_h), int(Qt.AlignLeft) | wrap, txt0)
             if (br.height() <= box_h + 1 and br.width() <= tw + 1) or size <= h_px * 0.06:
                 break
             size *= 0.92
         painter.setFont(f)
         painter.save()
         painter.setClipRect(QRectF(x, y, tw, box_h))
-        txt = label[key] if wrap else QFontMetricsF(f).elidedText(label[key], Qt.ElideRight, tw)
+        txt = txt0 if wrap else QFontMetricsF(f).elidedText(txt0, Qt.ElideRight, tw)
         painter.drawText(QRectF(x, y, tw, box_h), int(Qt.AlignLeft | Qt.AlignTop) | wrap, txt)
         painter.restore()
         y += box_h
-    if items:                                             # every part's name: shrink to fit, then '+N more'
+    if items:                                             # each part: key info big and bold, then the rest
         avail = h_px - m - y
-        f = QFont("Arial")
-        size = h_px * 0.15
-        lo = max(6.0, h_px * 0.07)
+        fb, fr = QFont("Arial"), QFont("Arial")
+        fb.setBold(True)
+        size = h_px * 0.24
+        lo = max(6.0, h_px * 0.075)
+
+        def width(t, mb, mr):
+            k, _, rest = t.partition(KEY_SEP)
+            return mb.horizontalAdvance(k) + (mr.horizontalAdvance("  " + rest) if rest else 0)
         while True:
-            f.setPixelSize(max(6, int(size)))
-            fm = QFontMetricsF(f)
-            fit_n = max(1, int(avail // fm.lineSpacing()))
-            widest = max(fm.horizontalAdvance(t) for t in items)
+            fb.setPixelSize(max(6, int(size)))
+            fr.setPixelSize(max(6, int(size * 0.72)))
+            mb, mr = QFontMetricsF(fb), QFontMetricsF(fr)
+            fit_n = max(1, int(avail // mb.lineSpacing()))
+            widest = max(width(t, mb, mr) for t in items)
             if (fit_n >= len(items) and widest <= tw) or size <= lo:
                 break
-            size *= 0.92
+            size *= 0.93
         shown = fit_items(items, fit_n)
-        painter.setFont(f)
         painter.save()
         painter.setClipRect(QRectF(x, y, tw, avail))
+        ls = mb.lineSpacing()
         for i, t in enumerate(shown):
-            painter.drawText(QRectF(x, y + i * fm.lineSpacing(), tw, fm.lineSpacing()),
-                             int(Qt.AlignLeft | Qt.AlignVCenter), fm.elidedText(t, Qt.ElideRight, tw))
+            k, _, rest = t.partition(KEY_SEP)
+            yy = y + i * ls
+            painter.setFont(fb)
+            kt = mb.elidedText(k, Qt.ElideRight, tw)
+            painter.drawText(QRectF(x, yy, tw, ls), int(Qt.AlignLeft | Qt.AlignVCenter), kt)
+            kw = mb.horizontalAdvance(kt)
+            if rest and kw < tw:
+                painter.setFont(fr)
+                rr = QRectF(x + kw, yy, tw - kw, ls)
+                painter.drawText(rr, int(Qt.AlignLeft | Qt.AlignVCenter),
+                                 mr.elidedText("  " + rest, Qt.ElideRight, tw - kw))
         painter.restore()
 
 

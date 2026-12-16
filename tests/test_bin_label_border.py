@@ -74,3 +74,31 @@ def test_w_bins():
     dlg.set_border(i, False)                                # ignored: W bins keep the border
     assert labs[i]["border"]
     dlg.close()
+
+
+def test_thread_family_and_key_info():
+    from daedalus.inventory import model as M
+    from daedalus.links import labels as L
+
+    def fp(size, ts, cat="Bolt", head="Hex", length=""):
+        return {"name": M.fastener_name(size, ts, head, "", cat, length), "size": size, "threadStandard": ts,
+                "category": cat, "headStyle": head, "length": length}
+    assert L.thread_family(fp('3/8"', "Imperial UNC", length="1")) == "unc"
+    assert L.thread_family(fp('3/8"', "Imperial UNF", length="1")) == "unf"
+    assert L.thread_family(fp("M10", "Metric Coarse", length="30")) == "metric"
+    assert L.thread_family({"name": '3/8" Flat Washer SAE', "size": '3/8"', "category": "Washer"}) == "imperial"
+    assert L.thread_family({"name": "HHCS 3/8-24 x 1"}) == "unf"            # from the name: 24 TPI is UNF
+    assert L.thread_family({"name": "HHCS 3/8-16 x 1"}) == "unc"
+    assert L.thread_family({"name": "BRACKET, WELDED"}) is None
+    assert L.fastener_text(fp('3/8"', "Imperial UNC", length="1-1/2")) == '3/8-16 × 1-1/2"\tHHCS'
+    assert L.fastener_text(fp("M10", "Metric Coarse", length="30")) == "M10x1.5 × 30mm\tHHCS"
+    assert L.fastener_text({"name": '3/8" Flat Washer SAE', "size": '3/8"', "category": "Washer"}) == '3/8"\tFlat Washer'
+    assert "SAE" not in L.fastener_text({"name": "Flat washer 3/8 SAE", "category": "Washer"})
+    inv = M.Inventory()
+    inv.locations = [{"id": "x", "rack": "A", "shelf": 1, "binPosition": 1, "labelBorder": True}]
+    inv.parts = [{**fp('1/4"', "Imperial UNC", length="1"), "id": "1", "locationId": "x"},
+                 {**fp("M6", "Metric Coarse", length="20"), "id": "2", "locationId": "x"}]
+    assert L.bin_label(inv, inv.locations[0])["family"] == "mixed"
+    inv.parts.pop()
+    lab = L.bin_label(inv, inv.locations[0])
+    assert lab["family"] == "unc" and "UNC" in L.zpl(lab)
