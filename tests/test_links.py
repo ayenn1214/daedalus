@@ -627,7 +627,7 @@ def test_bin_label_lists_part_names(tmp_path):
                  M.new_part(name="WASHER", locationId="B::b"), M.new_part(name="NUT", locationId="B::a")]
     a = L.bin_label(inv, inv.locations[0])
     assert a["items"] == ["1/4-20 x 3/4 HHCS", "1/4-20 x 1 HHCS", "1/4-20 x 2 HHCS"] and a["line2"] == "1/4-20" and not a["line3"]
-    assert L.bin_label(inv, inv.locations[1])["items"] == ["a· NUT", "b· WASHER"]
+    assert L.bin_label(inv, inv.locations[1])["items"] == [".a  NUT", ".b  WASHER", ".c  —"]
     assert L.bin_label(inv, inv.locations[2]) == {**L.bin_label(inv, inv.locations[2]), "items": [], "line3": "Empty"}
     assert L.fit_items(list("abcdef"), 4) == ["a", "b", "c", "+3 more"] and L.fit_items(["a"], 4) == ["a"]
     z = L.zpl(a)

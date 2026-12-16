@@ -104,7 +104,7 @@ def part_label(inv, p) -> dict:
 
 
 def bin_label(inv, loc) -> dict:
-    """Bin label: the bin, its notes and the name of every part in it (a·/b·/c· for sectioned bins)."""
+    """Bin label: the bin, its notes and the name of every part in it (.a / .b / .c for sectioned bins)."""
     from ..inventory import model as M
     name = inv.location_label(loc) if hasattr(inv, "location_label") else loc.get("name", "")
     here = [p for p in inv.parts if str(p.get("locationId") or "").split("::")[0] == loc["id"]
@@ -114,9 +114,15 @@ def bin_label(inv, loc) -> dict:
         sec = str(p.get("locationId") or "").partition("::")[2]
         return (sec, (p.get("size") or "~").lower(), M.length_key(p.get("length")), (p.get("name") or "").lower())
     items = []
-    for p in sorted(here, key=key):
-        sec = str(p.get("locationId") or "").partition("::")[2]
-        items.append((f"{sec}· " if sec else "") + (p.get("name") or p.get("partNumber") or "?"))
+    nm = lambda p: p.get("name") or p.get("partNumber") or "?"
+    ordered = sorted(here, key=key)
+    if loc.get("sections"):                               # every section, .a / .b / .c, even when it's empty
+        for sec in "abc":
+            ps = [p for p in ordered if str(p.get("locationId") or "").partition("::")[2] == sec]
+            items += [f".{sec}  {nm(p)}" for p in ps] or [f".{sec}  —"]
+        items += [nm(p) for p in ordered if not str(p.get("locationId") or "").partition("::")[2]]
+    else:
+        items = [nm(p) for p in ordered]
     return {"qr": qr_payload("bin", loc["id"]), "title": name, "line2": loc.get("description", "") or "",
             "items": items, "line3": "" if items else "Empty", "bin_id": loc["id"],
             "border": bool(loc.get("labelBorder") or loc.get("wBin")), "w_bin": bool(loc.get("wBin"))}
