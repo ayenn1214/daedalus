@@ -70,7 +70,7 @@ def test_w_bins():
     dlg = PrintLabelsDialog(labs, None, inv=inv)
     i = next(k for k, x in enumerate(labs) if x["bin_id"] == "c")
     dlg.set_w(i, True)
-    assert c.get("wBin") and labs[i]["w_bin"] and labs[i]["title"] == inv.location_label(c)
+    assert c.get("wBin") and labs[i]["w_bin"] and labs[i]["title"].startswith(M.bin_serial(c))
     dlg.set_border(i, False)                                # ignored: W bins keep the border
     assert labs[i]["border"]
     dlg.close()
@@ -91,7 +91,7 @@ def test_thread_family_and_key_info():
     assert L.thread_family({"name": "HHCS 3/8-16 x 1"}) == "unc"
     assert L.thread_family({"name": "BRACKET, WELDED"}) is None
     assert L.fastener_text(fp('3/8"', "Imperial UNC", length="1-1/2")) == '3/8-16 × 1-1/2"\tHHCS'
-    assert L.fastener_text(fp("M10", "Metric Coarse", length="30")) == "M10x1.5 × 30mm\tHHCS"
+    assert L.fastener_text(fp("M10", "Metric Coarse", length="30")) == "M10 × 30mm\tHHCS"
     assert L.fastener_text({"name": '3/8" Flat Washer SAE', "size": '3/8"', "category": "Washer"}) == '3/8"\tFlat Washer'
     assert "SAE" not in L.fastener_text({"name": "Flat washer 3/8 SAE", "category": "Washer"})
     inv = M.Inventory()
@@ -101,4 +101,17 @@ def test_thread_family_and_key_info():
     assert L.bin_label(inv, inv.locations[0])["family"] == "mixed"
     inv.parts.pop()
     lab = L.bin_label(inv, inv.locations[0])
-    assert lab["family"] == "unc" and "UNC" in L.zpl(lab)
+    assert lab["family"] == "unc" and "UNC" not in L.zpl(lab)          # no family tag printed
+
+
+def test_bin_label_slots():
+    """Every bin label has .a / .b / .c: sections where the bin has them, else the parts in order; — when empty."""
+    from daedalus.inventory import model as M
+    from daedalus.links import labels as L
+    inv = M.Inventory()
+    inv.locations = [{"id": "x", "rack": "Rack A", "shelf": 2, "binPosition": 7}]
+    assert L.bin_label(inv, inv.locations[0])["items"] == [".a  —", ".b  —", ".c  —"]
+    inv.parts = [{"id": str(i), "name": n, "locationId": "x"} for i, n in enumerate(["P1", "P2", "P3", "P4"])]
+    lab = L.bin_label(inv, inv.locations[0])
+    assert lab["items"] == [".a  P1", ".b  P2", ".c  P3", "    P4"] and lab["title"].startswith("A2-07")
+    assert L.thread_family({"name": "x"}) is None and len(lab["item_families"]) == 4

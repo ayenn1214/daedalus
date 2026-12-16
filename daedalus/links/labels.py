@@ -78,9 +78,8 @@ def set_qr_url(url: str):
 
 QR_FRAC = 0.45                                            # QR code side as a share of the label height
 
-# Thread family → text colour of each part on a bin label (office / sheet printers) and the tag under the QR code.
-# Borders are always black.
-FAMILIES = {"metric": ("METRIC", "#D32F2F"), "imperial": ("IMP", "#1E5BD8"), "unc": ("UNC", "#2E9E44"),
+# Thread family → text colour of each part on a bin label (office / sheet printers). Borders are always black.
+FAMILIES = {"metric": ("METRIC", "#D32F2F"), "imperial": ("IMP", "#1E5BD8"), "unc": ("UNC", "#1B6B30"),
             "unf": ("UNF", "#E06A00"), "mixed": ("MIX", "#222222")}
 KEY_SEP = "\t"                                             # item text: key info (size × length) TAB the rest
 
@@ -143,6 +142,8 @@ def fastener_text(p) -> str:
         callout = M.size_callout(size, p.get("threadStandard") or "")
         key = re.sub(r"\s*\b(UNC|UNF)\b", "", callout) if fam in ("unc", "unf", "metric") else size
         key = key.replace('"-', "-")                      # 3/8"-16 → 3/8-16
+        if fam == "metric" and (p.get("threadStandard") or "") != "Metric Fine":
+            key = size                                    # coarse is the default pitch: M10, not M10x1.5
         for t in (callout, key, size, size.rstrip('"')):
             if t:
                 rest = rest.replace(t, " ")
@@ -196,7 +197,10 @@ def part_label(inv, p) -> dict:
 def bin_label(inv, loc) -> dict:
     """Bin label: the bin, its notes and the name of every part in it (.a / .b / .c for sectioned bins)."""
     from ..inventory import model as M
-    name = inv.location_label(loc) if hasattr(inv, "location_label") else loc.get("name", "")
+    from ..inventory.model import bin_serial
+    # title: the bin serial first (A2-03 / A2-W01), then where it is — a custom bin name stays as it is
+    name = loc.get("name") or (f"{bin_serial(loc)} · {loc.get('rack')} · Shelf {loc.get('shelf')}"
+                               if loc.get("rack") else loc.get("name", ""))
     here = [p for p in inv.parts if str(p.get("locationId") or "").split("::")[0] == loc["id"]
             and not p.get("discontinued")]
 
@@ -207,21 +211,24 @@ def bin_label(inv, loc) -> dict:
     nm = fastener_text
     ordered = sorted(here, key=key)
     item_fams = []
-    if loc.get("sections"):                               # every section, .a / .b / .c, even when it's empty
-        for sec in "abc":
-            ps = [p for p in ordered if str(p.get("locationId") or "").partition("::")[2] == sec]
-            items += [f".{sec}  {nm(p)}" for p in ps] or [f".{sec}  —"]
-            item_fams += [thread_family(p) for p in ps] or [None]
-        rest = [p for p in ordered if not str(p.get("locationId") or "").partition("::")[2]]
-        items += [nm(p) for p in rest]
-        item_fams += [thread_family(p) for p in rest]
+    # Every bin label has the same three slots, .a / .b / .c: a sectioned bin fills them by section, any other bin
+    # in order (first part .a, then .b, .c). An empty slot shows —; parts past three follow on their own lines.
+    if loc.get("sections"):
+        slots = {sec: [p for p in ordered if str(p.get("locationId") or "").partition("::")[2] == sec]
+                 for sec in "abc"}
+        extra = [p for p in ordered if not str(p.get("locationId") or "").partition("::")[2]]
     else:
-        items = [nm(p) for p in ordered]
-        item_fams = [thread_family(p) for p in ordered]
+        slots = {sec: ordered[i:i + 1] for i, sec in enumerate("abc")}
+        extra = ordered[3:]
+    for sec in "abc":
+        items += [f".{sec}  {nm(p)}" for p in slots[sec]] or [f".{sec}  —"]
+        item_fams += [thread_family(p) for p in slots[sec]] or [None]
+    items += [f"    {nm(p)}" for p in extra]
+    item_fams += [thread_family(p) for p in extra]
     fams = {thread_family(p) for p in here} - {None}
     family = (fams.pop() if len(fams) == 1 else "mixed") if fams else None
     return {"qr": qr_payload("bin", loc["id"]), "title": name, "line2": loc.get("description", "") or "",
-            "items": items, "line3": "" if items else "Empty", "bin_id": loc["id"],
+            "items": items, "line3": "" if here else "Empty", "bin_id": loc["id"],
             "border": bool(loc.get("labelBorder") or loc.get("wBin")), "w_bin": bool(loc.get("wBin")),
             "family": family, "item_families": item_fams}
 
@@ -281,14 +288,6 @@ def zpl(label: dict, width_mm: float = 50.8, height_mm: float = 25.4, dpi: int =
         lines.append(f"^FO{b},{b}^GB{W - 2 * b},{H - 2 * b},{t},B,0^FS")
     y = m + 2
     items = list(label.get("items") or [])
-    fam = FAMILIES.get(label.get("family") or "") if label.get("bin_id") else None
-    if fam:                                               # family tag under the QR, white on black
-        th = max(16, round(H * 0.14))
-        tw_ = max(qr_w, round(th * 0.62 * len(fam[0]) + th * 0.5))
-        ty = min(H - m - th, qy + qr_w + round(0.5 * dpmm))
-        lines.append(f"^FO{m},{ty}^GB{tw_},{th},{th},B,1^FS")
-        lines.append(f"^FO{m},{ty + round(th * 0.12)}^A0N,{round(th * 0.8)},{round(th * 0.8)}^FB{tw_},1,0,C^FR"
-                     f"^FD{fam[0]}^FS")
     if items:
         h1, h2 = max(16, round(H * 0.15)), max(14, round(H * 0.12))
         rows = [("title", h1), ("line2", h2)]
@@ -300,8 +299,10 @@ def zpl(label: dict, width_mm: float = 50.8, height_mm: float = 25.4, dpi: int =
             y += h * nlines + round(h * 0.25)
     if items:                                             # part names, one per line, as many as fit
         hi = max(14, round(H * 0.21))
-        while hi > 12 and (H - m - y) // hi < min(len(items), 6):
+        while hi > 12 and (H - m - y) // hi < min(len(items), 6) and not label.get("bin_id"):
             hi -= 1
+        if label.get("bin_id"):                           # bin labels: one size, three slots
+            hi = max(14, min(round(H * 0.21), (H - m - y) // 3))
         fit = fit_items(items, max(1, (H - m - y) // hi))
         lines.append(f"^FO{x_txt},{y}^A0N,{hi},{hi}^FB{tw},{len(fit)},0,L^FH^FD"
                      + "\\&".join(_zpl_text(plain(t).replace(" × ", " x ")) for t in fit) + "^FS")
@@ -354,7 +355,6 @@ def paint(painter, label: dict, w_px: float, h_px: float):
     from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPen
     painter.fillRect(QRectF(0, 0, w_px, h_px), QColor("white"))
-    fam = FAMILIES.get(label.get("family") or "")
     ink = QColor("black")                                 # borders are always black
     if label.get("border"):                               # a frame inside the label edge, clear of the text
         t = max(1.0, h_px * 0.022)
@@ -376,33 +376,16 @@ def paint(painter, label: dict, w_px: float, h_px: float):
         for c, dark in enumerate(row):
             if dark:
                 painter.drawRect(QRectF(m + (c + 1) * cell, qy + (r + 1) * cell, cell * 1.02, cell * 1.02))
-    tag_w = 0.0
-    if fam and label.get("items") is not None and label.get("bin_id"):   # family tag, bottom left under the QR
-        f = QFont("Arial")
-        f.setBold(True)
-        px = h_px * 0.11
-        while True:                                       # fit the tag to the QR's width
-            f.setPixelSize(max(6, int(px)))
-            fm = QFontMetricsF(f)
-            if fm.horizontalAdvance(fam[0]) + h_px * 0.05 <= side or px <= h_px * 0.06:
-                break
-            px *= 0.92
-        tw_, th_ = min(side, fm.horizontalAdvance(fam[0]) + h_px * 0.06), h_px * 0.14
-        r = QRectF(m + (side - tw_) / 2, min(h_px - m - th_ * 0.6, qy + side + h_px * 0.01), tw_, th_)
-        r.moveTop(min(r.top(), h_px - m * 0.7 - th_))
-        painter.setBrush(QColor(fam[1]))
-        painter.drawRoundedRect(r, th_ * 0.25, th_ * 0.25)
-        painter.setPen(QColor("white"))
-        painter.setFont(f)
-        painter.drawText(r, int(Qt.AlignCenter), fam[0])
-        tag_w = tw_
-    x = m + max(side, tag_w) + m * 0.6
+    x = m + side + m * 0.6
     tw = w_px - x - m
     painter.setPen(QColor("black"))
     y = m
     items = list(label.get("items") or [])
     rows = ((("title", 0.14, True), ("line2", 0.11, False), ("line3", 0.11, False)) if items else
             (("title", 0.26, True), ("line2", 0.17, False), ("line3", 0.17, False)))
+    fixed = bool(label.get("bin_id"))                     # bin labels: one text size on every label
+    if fixed:
+        rows = (("title", 0.11, True),)
     for key, frac, bold in rows:
         if not label.get(key):
             continue
@@ -413,10 +396,10 @@ def paint(painter, label: dict, w_px: float, h_px: float):
         f.setBold(bold)
         size = h_px * frac
         txt0 = _clean(label[key]) if key == "title" else label[key]
-        while True:                                       # shrink until it fits its lines
+        while True:                                       # shrink until it fits its lines (part labels)
             f.setPixelSize(max(6, int(size)))
             br = QFontMetricsF(f).boundingRect(QRectF(0, 0, tw, 10 * box_h), int(Qt.AlignLeft) | wrap, txt0)
-            if (br.height() <= box_h + 1 and br.width() <= tw + 1) or size <= h_px * 0.06:
+            if fixed or (br.height() <= box_h + 1 and br.width() <= tw + 1) or size <= h_px * 0.06:
                 break
             size *= 0.92
         painter.setFont(f)
@@ -436,13 +419,15 @@ def paint(painter, label: dict, w_px: float, h_px: float):
         def width(t, mb, mr):
             k, _, rest = t.partition(KEY_SEP)
             return mb.horizontalAdvance(k) + (mr.horizontalAdvance("  " + rest) if rest else 0)
+        if fixed:                                         # three slots, always this size; longer text is cut with …
+            size = h_px * 0.145
         while True:
             fb.setPixelSize(max(6, int(size)))
             fr.setPixelSize(max(6, int(size * 0.72)))
             mb, mr = QFontMetricsF(fb), QFontMetricsF(fr)
             fit_n = max(1, int(avail // mb.lineSpacing()))
             widest = max(width(t, mb, mr) for t in items)
-            if (fit_n >= len(items) and widest <= tw) or size <= lo:
+            if fixed or (fit_n >= len(items) and widest <= tw) or size <= lo:
                 break
             size *= 0.93
         shown = fit_items(items, fit_n)
@@ -455,16 +440,27 @@ def paint(painter, label: dict, w_px: float, h_px: float):
             yy = y + i * ls
             more = i == len(shown) - 1 and len(shown) < len(items)       # the '+N more' line
             ff = FAMILIES.get((ifams[i] if i < len(ifams) and not more else None) or "")
+            sm = re.match(r"^(\.[abc]|\s{4})\s*", k) if fixed else None
+            x0 = x
+            if sm:                                        # the slot (.a / .b / .c) in black, a fixed width
+                fp = QFont(fr)
+                fp.setPixelSize(fb.pixelSize())
+                painter.setPen(QColor("black"))
+                painter.setFont(fp)
+                painter.drawText(QRectF(x, yy, tw, ls), int(Qt.AlignLeft | Qt.AlignVCenter), sm.group(1).strip())
+                x0 = x + QFontMetricsF(fp).horizontalAdvance(".b ") + h_px * 0.01
+                k = k[sm.end():]
+            w0 = x + tw - x0
             painter.setPen(QColor(ff[1]) if ff else QColor("black"))
             painter.setFont(fb)
-            kt = mb.elidedText(k, Qt.ElideRight, tw)
-            painter.drawText(QRectF(x, yy, tw, ls), int(Qt.AlignLeft | Qt.AlignVCenter), kt)
+            kt = mb.elidedText(k, Qt.ElideRight, w0)
+            painter.drawText(QRectF(x0, yy, w0, ls), int(Qt.AlignLeft | Qt.AlignVCenter), kt)
             kw = mb.horizontalAdvance(kt)
-            if rest and kw < tw:
+            if rest and kw < w0:
                 painter.setFont(fr)
-                rr = QRectF(x + kw, yy, tw - kw, ls)
+                rr = QRectF(x0 + kw, yy, w0 - kw, ls)
                 painter.drawText(rr, int(Qt.AlignLeft | Qt.AlignVCenter),
-                                 mr.elidedText("  " + rest, Qt.ElideRight, tw - kw))
+                                 mr.elidedText("  " + rest, Qt.ElideRight, w0 - kw))
         painter.restore()
 
 

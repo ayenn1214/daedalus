@@ -626,14 +626,15 @@ def test_bin_label_lists_part_names(tmp_path):
                  M.new_part(name="OLD BOLT", locationId="A", discontinued=True),
                  M.new_part(name="WASHER", locationId="B::b"), M.new_part(name="NUT", locationId="B::a")]
     a = L.bin_label(inv, inv.locations[0])
-    assert a["items"] == ['1/4-20 × 3/4"\tHHCS', '1/4-20 × 1"\tHHCS', '1/4-20 × 2"\tHHCS'] and a["line2"] == "1/4-20" \
+    assert a["items"] == ['.a  1/4-20 × 3/4"\tHHCS', '.b  1/4-20 × 1"\tHHCS', '.c  1/4-20 × 2"\tHHCS'] \
+        and a["line2"] == "1/4-20" \
         and not a["line3"] and a["family"] == "unc"
-    assert L.plain(a["items"][0]) == '1/4-20 × 3/4"  HHCS'
+    assert L.plain(a["items"][0]) == '.a  1/4-20 × 3/4"  HHCS'
     assert L.bin_label(inv, inv.locations[1])["items"] == [".a  NUT", ".b  WASHER", ".c  —"]
-    assert L.bin_label(inv, inv.locations[2]) == {**L.bin_label(inv, inv.locations[2]), "items": [], "line3": "Empty"}
+    assert L.bin_label(inv, inv.locations[2])["items"] == [".a  —", ".b  —", ".c  —"]
     assert L.fit_items(list("abcdef"), 4) == ["a", "b", "c", "+3 more"] and L.fit_items(["a"], 4) == ["a"]
     z = L.zpl(a)
-    assert '1/4-20 x 3/4"  HHCS\\&1/4-20 x 1"  HHCS' in z
+    assert '.a  1/4-20 x 3/4"  HHCS\\&.b  1/4-20 x 1"  HHCS' in z
     many = dict(a, items=[f"PART {i:02d} WITH A NAME" for i in range(40)])
     assert "more" in L.zpl(many)
     img = L.image(many, 101.6, 50.8, 150)                                       # draws, nothing raised
