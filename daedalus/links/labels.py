@@ -78,9 +78,10 @@ def set_qr_url(url: str):
 
 QR_FRAC = 0.40                                            # QR code side as a share of the label height
 
-# Thread family → text colour of each part on a bin label (office / sheet printers). Borders are always black.
-FAMILIES = {"metric": ("METRIC", "#D32F2F"), "imperial": ("IMP", "#1E5BD8"), "unc": ("UNC", "#000000"),
-            "unf": ("UNF", "#000000"), "mixed": ("MIX", "#222222")}
+# Thread family → text colour of each part on a bin label (office / sheet printers): metric red, inch blue
+# (UNC, UNF and unthreaded alike). Borders are always black.
+FAMILIES = {"metric": ("METRIC", "#D32F2F"), "imperial": ("IMP", "#1E5BD8"), "unc": ("UNC", "#1E5BD8"),
+            "unf": ("UNF", "#1E5BD8"), "mixed": ("MIX", "#222222")}       # metric red, every inch part blue
 KEY_SEP = "\t"                                             # item text: key info (size × length) TAB the rest
 
 _NO_THREAD = re.compile(r"\b(washer|spacer|shim|pin|ring|rivet|bushing|grommet|clip)\b", re.I)
