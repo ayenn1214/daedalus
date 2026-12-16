@@ -231,23 +231,7 @@ def bin_label(inv, loc) -> dict:
     return {"qr": qr_payload("bin", loc["id"]), "title": name, "line2": loc.get("description", "") or "",
             "items": items, "line3": "" if here else "Empty", "bin_id": loc["id"],
             "border": bool(loc.get("labelBorder") or loc.get("wBin")), "w_bin": bool(loc.get("wBin")),
-            "family": family, "item_families": item_fams, "dots": project_dots(inv, here)}
-
-
-def project_dots(inv, parts) -> list[int]:
-    """Circles (1–10) to fill on a bin label: the projects the bin's parts are used on (directly or inside a BOM)."""
-    try:
-        dots = inv.project_dots()
-    except Exception:  # noqa: BLE001
-        return []
-    on = set()
-    for p in parts:
-        try:
-            ids = inv.project_ids(p)
-        except Exception:  # noqa: BLE001
-            ids = [a.get("projectId") for a in (p.get("projectAllocations") or [])]
-        on.update(dots[i] for i in ids if i in dots)
-    return sorted(on)
+            "family": family, "item_families": item_fams}
 
 
 def fit_items(items: list[str], max_lines: int) -> list[str]:
@@ -306,12 +290,11 @@ def zpl(label: dict, width_mm: float = 50.8, height_mm: float = 25.4, dpi: int =
         lines.append(f"^FO{b},{b}^GB{W - 2 * b},{H - 2 * b},{t},B,0^FS")
     y = m + 2
     items = list(label.get("items") or [])
-    if label.get("bin_id"):                               # 10 project circles along the bottom left
+    if label.get("bin_id"):                               # 10 blank circles along the bottom left, to mark by hand
         d, gap = max(10, round(H * 0.085)), max(4, round(H * 0.04))
-        on = set(label.get("dots") or [])
         cy = qy + qr_w - d - mag * 4
         for i in range(10):
-            lines.append(f"^FO{x_txt + i * (d + gap)},{cy}^GC{d},{d if i + 1 in on else max(2, round(H * 0.012))},B^FS")
+            lines.append(f"^FO{x_txt + i * (d + gap)},{cy}^GC{d},{max(2, round(H * 0.012))},B^FS")
     if items:
         h1, h2 = max(16, round(H * 0.15)), max(14, round(H * 0.12))
         rows = [("title", h1), ("line2", h2)]
@@ -412,14 +395,13 @@ def paint(painter, label: dict, w_px: float, h_px: float):
     rows = ((("title", 0.14, True), ("line2", 0.11, False), ("line3", 0.11, False)) if items else
             (("title", 0.26, True), ("line2", 0.17, False), ("line3", 0.17, False)))
     fixed = bool(label.get("bin_id"))                     # bin labels: one text size on every label
-    if fixed:                                             # 10 project circles along the bottom left
+    if fixed:                                             # 10 blank circles along the bottom left, to mark by hand
         d, gap = h_px * 0.085, h_px * 0.04
-        on = set(label.get("dots") or [])
         cy = qy + side - d - cell
         painter.save()
         painter.setPen(QPen(QColor("black"), max(1.0, h_px * 0.012)))
+        painter.setBrush(Qt.NoBrush)
         for i in range(10):
-            painter.setBrush(QColor("black") if i + 1 in on else Qt.NoBrush)
             painter.drawEllipse(QRectF(x + i * (d + gap), cy, d, d))
         painter.restore()
     if fixed:

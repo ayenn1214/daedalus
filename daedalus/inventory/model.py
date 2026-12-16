@@ -657,23 +657,6 @@ class Inventory:
     def archived_projects(self):
         return [p for p in self.sorted_projects() if p.get("archived")]
 
-    LABEL_DOTS = 10
-
-    def project_dots(self) -> dict:
-        """{projectId: 1…10} — the circle each project fills on bin labels. A project's own 'labelDot' wins; the
-        other active projects take the free circles in project order. Projects past ten get none."""
-        out, used = {}, set()
-        for p in self.projects:
-            n = int(num(p.get("labelDot")))
-            if 1 <= n <= self.LABEL_DOTS and n not in used and not p.get("archived"):
-                out[p["id"]] = n
-                used.add(n)
-        free = [n for n in range(1, self.LABEL_DOTS + 1) if n not in used]
-        for p in self.active_projects():
-            if p["id"] not in out and free:
-                out[p["id"]] = free.pop(0)
-        return out
-
     def project(self, pid):
         if getattr(self, "_memo", None) is not None:
             p = self.memo("project_ix", lambda: {p["id"]: p for p in self.projects}).get(pid)
