@@ -460,12 +460,11 @@ def test_scan_waits_for_a_steady_read(env, browser):
     assert not errors, errors
 
 
-def test_scanner_reads_the_label_in_the_square(tmp_path):
+def test_scanner_reads_the_label_in_the_square(tmp_path, browser):
     """A camera picture with three labels stacked: the scanner reads the one in the square, with the jsQR reader the
     iPhone uses (no BarcodeDetector), from the bundled library — and the Photo button reads a still."""
     import shutil
     import subprocess
-    from playwright.sync_api import sync_playwright
     if not shutil.which("ffmpeg"):
         pytest.skip("no ffmpeg")
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -500,9 +499,9 @@ def test_scanner_reads_the_label_in_the_square(tmp_path):
             return route.fulfill(status=200, body=f.read_bytes(),
                                  content_type="text/html" if f.suffix == ".html" else "text/javascript")
         return route.fulfill(status=404, body="")
-    with sync_playwright() as pw:
+    for _ in (1,):                                              # a second Chromium with the fake camera
         try:
-            b = pw.chromium.launch(args=["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
+            b = browser.browser_type.launch(args=["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
                                          f"--use-file-for-fake-video-capture={y4m}"])
         except Exception:  # noqa: BLE001
             pytest.skip("no Chromium")
