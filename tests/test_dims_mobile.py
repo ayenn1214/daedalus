@@ -458,3 +458,71 @@ def test_scan_waits_for_a_steady_read(env, browser):
     gap = [[None, 0], ["dims:bin:c", 800], ["dims:bin:c", 920], [None, 1500], ["dims:bin:c", 1600], ["dims:bin:c", 1720]]
     assert ev(f"window.__dims.scanSim({gap})".replace("None", "null")) == -1
     assert not errors, errors
+
+
+def test_scanner_reads_the_label_in_the_square(tmp_path):
+    """A camera picture with three labels stacked: the scanner reads the one in the square, with the jsQR reader the
+    iPhone uses (no BarcodeDetector), from the bundled library — and the Photo button reads a still."""
+    import shutil
+    import subprocess
+    from playwright.sync_api import sync_playwright
+    if not shutil.which("ffmpeg"):
+        pytest.skip("no ffmpeg")
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtGui import QColor, QImage, QPainter
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from daedalus.links import labels as L
+    inv = M.Inventory()
+    inv.locations = [{"id": f"L{i}", "rack": "Rack B", "shelf": 2, "binPosition": i, "name": f"B2-W0{i}",
+                      "wBin": True, "wNumber": i, "labelBorder": True} for i in (1, 2, 3)]
+    labs = [dict(L.bin_label(inv, x), qr=f"dims:bin:L{i + 1}") for i, x in enumerate(inv.locations)]
+    frame = QImage(1280, 720, QImage.Format_RGB32)
+    frame.fill(QColor("#8a8f96"))
+    p = QPainter(frame)
+    for lab, dy in zip(labs, (-235, 0, 235)):                 # the middle label's QR code at the picture's centre
+        im = L.image(lab, dpi=210)
+        p.drawImage(640 - im.width() // 2 - 153, 360 - im.height() // 2 - 48 + dy, im)
+    p.end()
+    png, y4m = tmp_path / "frame.png", tmp_path / "cam.y4m"
+    frame.save(str(png))
+    single = tmp_path / "one.png"
+    L.image(labs[1], dpi=300).save(str(single))
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-loop", "1", "-i", str(png), "-t", "4", "-r", "10",
+                    "-pix_fmt", "yuv420p", str(y4m)], check=True)
+    shop = APP.parent
+    CAM = "http://localhost:8799"                               # camera needs a secure origin: localhost
+
+    def serve(route):
+        path = route.request.url[len(CAM):].split("?")[0].split("#")[0] or "/"
+        f = shop / ("index.html" if path == "/" else path.lstrip("/"))
+        if f.is_file():
+            return route.fulfill(status=200, body=f.read_bytes(),
+                                 content_type="text/html" if f.suffix == ".html" else "text/javascript")
+        return route.fulfill(status=404, body="")
+    with sync_playwright() as pw:
+        try:
+            b = pw.chromium.launch(args=["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
+                                         f"--use-file-for-fake-video-capture={y4m}"])
+        except Exception:  # noqa: BLE001
+            pytest.skip("no Chromium")
+        ctx = b.new_context(viewport={"width": 390, "height": 844}, permissions=["camera"])
+        ctx.add_init_script("delete window.BarcodeDetector; window.__got = [];"
+                            "window.__scanAccept = t => window.__got.push(t);")
+        page = ctx.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.route(CAM + "/**", serve)
+        page.route("https://cdn.jsdelivr.net/**", lambda r: r.abort())      # the bundled copies have to do
+        page.goto(CAM + "/")
+        page.wait_for_function("window.__dims")
+        page.evaluate("window.__dims.startScan()")
+        page.wait_for_function("window.__got.length > 0", timeout=20000)
+        assert page.evaluate("window.__got") == ["dims:bin:L2"]
+        assert page.evaluate("!!window.jsQR")
+        page.evaluate("window.__dims.stopScan()")
+        page.set_input_files("#scanphoto input", str(single))              # the phone's own camera: a still
+        page.wait_for_function("window.__got.length > 1", timeout=20000)
+        assert page.evaluate("window.__got")[1] == "dims:bin:L2"
+        b.close()
+    assert not errors, errors
