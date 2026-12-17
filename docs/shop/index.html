@@ -1070,6 +1070,8 @@ function codeFrom(text) {
   const m = s.match(/dims:(part|bin):([^&#?\s]+)/i); return m ? `dims:${m[1].toLowerCase()}:${m[2]}` : s;
 }
 function takeHashScan() {                     // opened from a label link: #scan=dims:part:<id>
+  if (/^#scan\/?$/i.test(location.hash)) {       // #scan alone (the home-screen Scan shortcut): open the scanner
+    sessionStorage.setItem('dims-scan-now', '1'); history.replaceState(null, '', location.pathname + location.search); }
   const h = location.hash.match(/scan=([^&]+)/); if (h) { sessionStorage.setItem('dims-scan', codeFrom(h[1])); history.replaceState(null, '', location.pathname + location.search); }
   const c = sessionStorage.getItem('dims-scan'); return c;
 }
@@ -1208,7 +1210,8 @@ async function fillPartUpdates(id) {
 async function start() {
   render();
   try { await loadAll(); render(); clearInterval(pollT); pollT = setInterval(poll, 10000);
-    const sc = takeHashScan(); if (sc) { sessionStorage.removeItem('dims-scan'); onCode(sc); } }
+    const sc = takeHashScan(); if (sc) { sessionStorage.removeItem('dims-scan'); onCode(sc); }
+    else if (sessionStorage.getItem('dims-scan-now')) { sessionStorage.removeItem('dims-scan-now'); scanNow(); } }
   catch (e) { if (e.code === 401) { render.err = e.message; SES = null; LS.del('session'); } else setBanner(e.message, true); D = D || null; render(); }
 }
 
@@ -1236,6 +1239,10 @@ function onCode(code) {
     const n = projectIds(hits[0]).length; toast(`${hits[0].name} · ${locLabel(hits[0].locationId) || 'no bin'}${n ? ` · ${n} project${n === 1 ? '' : 's'}` : ''}`); return; }
   tab = 'parts'; stack = []; search = String(code).replace(/^dims:part:/i, ''); pfilter = 'all'; render();
   toast(hits.length ? `${hits.length} parts match` : 'No part with that code — searching');
+}
+function scanNow() {                          // straight into the camera (the Scan shortcut / #scan); a phone that
+  startScan().catch(() => {});                  // wants a tap first gets the Scan button instead
+  setTimeout(() => { if (!scanStream) { document.getElementById('scan').hidden = true; toast('Tap Scan to open the camera'); } }, 2500);
 }
 async function startScan() {
   const box = document.getElementById('scan'), video = document.getElementById('video'), msg = document.getElementById('scanmsg');
@@ -1542,7 +1549,8 @@ document.addEventListener('click', e => {
       }); return; }
   }
 });
-window.addEventListener('hashchange', () => { const sc = takeHashScan(); if (sc && D) { sessionStorage.removeItem('dims-scan'); onCode(sc); } });
+window.addEventListener('hashchange', () => { const sc = takeHashScan(); if (sc && D) { sessionStorage.removeItem('dims-scan'); onCode(sc); }
+  else if (D && sessionStorage.getItem('dims-scan-now')) { sessionStorage.removeItem('dims-scan-now'); scanNow(); } });
 takeHashScan();
 window.addEventListener('afterprint', () => { document.getElementById('print').innerHTML = ''; });
 applyTheme();

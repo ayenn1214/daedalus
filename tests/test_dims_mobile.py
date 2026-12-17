@@ -336,6 +336,15 @@ def test_label_links_projects_and_bins(env, browser):
     page.goto(ORIGIN + "/#scan=dims%3Abin%3AL1")
     page.wait_for_selector("text=Edit bin")
     assert "1/2-13 HHCS" in page.inner_text("#view") and "#scan" not in page.url
+    # the home-screen Scan shortcut (#scan) opens straight into the scanner (or says to tap Scan without a camera)
+    page.evaluate("window.__scanCalls = 0; const gum = () => { window.__scanCalls++; "
+                  "return Promise.reject(new Error('no camera')); }; "
+                  "if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = gum; "
+                  "else Object.defineProperty(navigator, 'mediaDevices', {value: {getUserMedia: gum}})")
+    page.evaluate("location.hash = '#scan'")
+    page.wait_for_function("window.__scanCalls > 0")
+    assert "#scan" not in page.url
+    page.wait_for_selector("text=Camera not allowed")
     # new bin
     page.click("#hback")
     page.click("button[data-act='binnew']")
