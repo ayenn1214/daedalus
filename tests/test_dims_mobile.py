@@ -380,7 +380,7 @@ def test_label_links_projects_and_bins(env, browser):
     page.click("button[data-act='binmove:cup']")                                 # move to a section
     page.select_option("#mv-to", f"{new_id}::b")
     page.click("button[data-act='binmove-go:cup']")
-    page.wait_for_selector("text=VAC-1.b")
+    page.locator("text=VAC-1.M >> visible=true").first.wait_for()      # stored b is the middle: M
     shot(page, "9-bin")
     assert rec("parts", "cup")[0]["locationId"] == f"{new_id}::b"
     page.click("button[data-act='binrm:plate']")                                 # take one out
@@ -432,3 +432,20 @@ def test_bin_lock_mobile(env, browser):
     assert "locked" not in rec("locations", "L1") and page.locator("button[data-act='binput:L1']").count() == 1
     assert not errors, errors
     ctx.close()
+
+
+def test_scan_waits_for_a_steady_read(env, browser):
+    """The scanner ignores the first moments, and takes a code only after it reads the same one steadily."""
+    ctx, page, errors = open_app(browser, env, "ankur")
+    ev = page.evaluate
+    # a neighbour's label glimpsed while settling, then the right one held: accepted after ~0.5 s of steady reads
+    seq = [["dims:bin:a", 0], ["dims:bin:b", 300], ["dims:bin:c", 800], ["dims:bin:c", 920],
+           ["dims:bin:c", 1040], ["dims:bin:c", 1160], ["dims:bin:c", 1320]]
+    assert ev(f"window.__dims.scanSim({seq})") == 6
+    # flicking between two labels never locks
+    flick = [["dims:bin:a", 0]] + [["dims:bin:" + "bc"[i % 2], 800 + i * 120] for i in range(12)]
+    assert ev(f"window.__dims.scanSim({flick})") == -1
+    # a code that drops out resets the hold
+    gap = [[None, 0], ["dims:bin:c", 800], ["dims:bin:c", 920], [None, 1500], ["dims:bin:c", 1600], ["dims:bin:c", 1720]]
+    assert ev(f"window.__dims.scanSim({gap})".replace("None", "null")) == -1
+    assert not errors, errors

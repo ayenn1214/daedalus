@@ -166,7 +166,10 @@ h2 { font-size: 12.5px; text-transform: uppercase; letter-spacing: .06em; color:
 .scan { position: fixed; inset: 0; z-index: 35; background: #000; display: flex; flex-direction: column; }
 .scan video { flex: 1; width: 100%; object-fit: cover; }
 .scan .bar2 { display: flex; gap: 8px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px)); background: #000; color: #fff; align-items: center; }
-.scan .frame { position: absolute; left: 12%; right: 12%; top: 30%; height: 28%; border: 3px solid rgb(255 255 255 / .85); border-radius: 14px; pointer-events: none; }
+.scan .frame { position: absolute; left: 50%; top: 42%; width: min(62vw, 300px); aspect-ratio: 1; transform: translate(-50%, -50%); border: 3px solid rgb(255 255 255 / .85); border-radius: 14px; pointer-events: none; transition: border-color .15s, box-shadow .15s; }
+.scan .frame.seen { border-color: #f2b632; box-shadow: 0 0 0 9999px rgb(0 0 0 / .25); }
+.scan .frame.lock { border-color: #3ccf6e; box-shadow: 0 0 0 9999px rgb(0 0 0 / .35); }
+.scan .hold { position: absolute; left: 50%; top: calc(42% + min(31vw, 150px) + 14px); transform: translateX(-50%); color: #fff; font-weight: 600; text-shadow: 0 1px 3px #000; pointer-events: none; white-space: nowrap; }
 .signin { max-width: 420px; margin: 8vh auto 0; display: flex; flex-direction: column; gap: 12px; }
 .signin input { border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); padding: 12px; font-size: 16px; }
 .signin .err { color: var(--bad); font-weight: 600; }
@@ -223,7 +226,7 @@ table.po td.n, table.po th.n { text-align: right; font-variant-numeric: tabular-
 <nav class="tabs" aria-label="Sections" id="nav" hidden><div class="in" id="tabs"></div></nav>
 <div id="toast" class="toast" hidden></div>
 <div id="sheet" class="sheet" hidden></div>
-<div id="scan" class="scan" hidden><video id="video" playsinline muted></video><div class="frame"></div>
+<div id="scan" class="scan" hidden><video id="video" playsinline muted></video><div class="frame" id="scanframe"></div><div class="hold" id="scanhold"></div>
   <div class="bar2"><div class="grow" id="scanmsg">Point the camera at a part label, barcode or QR code</div><button class="btn small" id="scanclose">Close</button></div></div>
 <div id="print"></div>
 
@@ -1237,24 +1240,77 @@ function onCode(code) {
 async function startScan() {
   const box = document.getElementById('scan'), video = document.getElementById('video'), msg = document.getElementById('scanmsg');
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('This browser can\'t use the camera'); return; }
-  box.hidden = false; msg.textContent = 'Point the camera at a part label, barcode or QR code';
+  box.hidden = false; msg.textContent = 'Put one label\'s code inside the square and hold still';
+  scanReset();
   try { scanStream = await navigator.mediaDevices.getUserMedia({video: {facingMode: 'environment'}, audio: false}); }
   catch (e) { box.hidden = true; toast('Camera not allowed — check the browser\'s camera permission'); return; }
   video.srcObject = scanStream; await video.play().catch(() => {});
   if ('BarcodeDetector' in window) {
     const det = new window.BarcodeDetector();
-    const tick = async () => { if (!scanStream) return; try { const r = await det.detect(video); if (r && r.length) return onCode(r[0].rawValue); } catch (e) {} scanLoop = setTimeout(tick, 250); };
+    const tick = async () => { if (!scanStream) return;
+      let hit = null;
+      try { const r = await det.detect(video);
+        hit = pickInFrame((r || []).map(x => ({text: x.rawValue, pts: x.cornerPoints && x.cornerPoints.length ? x.cornerPoints
+          : (x.boundingBox ? [{x: x.boundingBox.x, y: x.boundingBox.y}, {x: x.boundingBox.x + x.boundingBox.width, y: x.boundingBox.y + x.boundingBox.height}] : null)})), video);
+      } catch (e) {}
+      if (scanSeen(hit)) return;
+      scanLoop = setTimeout(tick, 120); };
     tick(); return;
   }
   try {
     if (!window.ZXing) await loadScript('https://cdn.jsdelivr.net/npm/@zxing/library@0.20.0/umd/index.min.js');
     zx = new window.ZXing.BrowserMultiFormatReader();
-    zx.decodeFromVideoElementContinuously ? zx.decodeFromVideoElementContinuously(video, r => { if (r) onCode(r.getText()); })
-      : zx.decodeFromVideoDevice(null, video, r => { if (r) onCode(r.getText()); });
+    const got = r => { if (!scanStream) return;
+      const pts = r && r.getResultPoints ? (r.getResultPoints() || []).map(p => ({x: p.getX(), y: p.getY()})) : null;
+      scanSeen(r ? pickInFrame([{text: r.getText(), pts}], video) : null); };
+    zx.decodeFromVideoElementContinuously ? zx.decodeFromVideoElementContinuously(video, got) : zx.decodeFromVideoDevice(null, video, got);
   } catch (e) { msg.textContent = e.message + ' — type the part number in Parts instead.'; }
 }
+// A code is taken only when it sits inside the square (the nearest one to the centre when several labels are in
+// view), after the camera has settled, and when the same code reads steadily for about half a second. Bins sit side
+// by side, so the first code the camera glimpses is often the neighbour's.
+const SCAN_SETTLE_MS = 700, SCAN_HOLD_MS = 500, SCAN_HOLD_READS = 3;
+let scanStart = 0, scanCand = null, scanCandSince = 0, scanCandReads = 0, scanLastSeen = 0, scanDone = false;
+function scanReset() { scanStart = Date.now(); scanCand = null; scanCandReads = 0; scanDone = false; scanUi(''); }
+function scanUi(state, text) {
+  const f = document.getElementById('scanframe'), h = document.getElementById('scanhold');
+  if (f) f.className = 'frame' + (state ? ' ' + state : ''); if (h) h.textContent = text || '';
+}
+function pickInFrame(codes, video) {
+  // codes: [{text, pts: [{x, y}] in video pixels | null}] → the one whose centre is inside the on-screen square,
+  // nearest its middle; a code with no position counts only when it's the only one seen
+  const ok = codes.filter(c => c && c.text);
+  if (!ok.length) return null;
+  const f = document.getElementById('scanframe'), vr = video.getBoundingClientRect(), fr = f.getBoundingClientRect();
+  const vw = video.videoWidth || vr.width, vh = video.videoHeight || vr.height;
+  const k = Math.max(vr.width / vw, vr.height / vh), ox = vr.left + (vr.width - vw * k) / 2, oy = vr.top + (vr.height - vh * k) / 2;
+  const fx = fr.left + fr.width / 2, fy = fr.top + fr.height / 2, pad = fr.width * 0.08;
+  let best = null, bd = Infinity;
+  for (const c of ok) {
+    if (!c.pts || !c.pts.length) { if (ok.length === 1) return c.text; continue; }
+    const cx = ox + k * c.pts.reduce((a, p) => a + p.x, 0) / c.pts.length, cy = oy + k * c.pts.reduce((a, p) => a + p.y, 0) / c.pts.length;
+    if (cx < fr.left - pad || cx > fr.right + pad || cy < fr.top - pad || cy > fr.bottom + pad) continue;
+    const d = Math.hypot(cx - fx, cy - fy); if (d < bd) { bd = d; best = c.text; }
+  }
+  if (!best && ok.length) scanUi('', 'Move the code into the square');
+  return best;
+}
+function scanSeen(text, now = Date.now(), accept = onCode) {
+  // true once a code is accepted (the scan is over)
+  if (scanDone || !scanStream) return true;
+  if (now - scanStart < SCAN_SETTLE_MS) return false;
+  if (!text) { if (scanCand && now - scanLastSeen > 400) { scanCand = null; scanCandReads = 0; scanUi(''); } return false; }
+  scanLastSeen = now;
+  if (text !== scanCand) { scanCand = text; scanCandSince = now; scanCandReads = 1; scanUi('seen', 'Hold still…'); return false; }
+  scanCandReads++;
+  if (scanCandReads < SCAN_HOLD_READS || now - scanCandSince < SCAN_HOLD_MS) return false;
+  scanDone = true; scanUi('lock', '✓');
+  if (navigator.vibrate) try { navigator.vibrate(40); } catch (e) {}
+  setTimeout(() => accept(text), 180);              // let the green square show
+  return true;
+}
 function stopScan() {
-  clearTimeout(scanLoop); scanLoop = null;
+  clearTimeout(scanLoop); scanLoop = null; scanDone = true;
   if (zx) { try { zx.reset(); } catch (e) {} zx = null; }
   if (scanStream) { scanStream.getTracks().forEach(t => t.stop()); scanStream = null; }
   document.getElementById('scan').hidden = true;
@@ -1491,7 +1547,11 @@ takeHashScan();
 window.addEventListener('afterprint', () => { document.getElementById('print').innerHTML = ''; });
 applyTheme();
 if (SES) start(); else render();
-window.__dims = {state: () => ({tab, stack, D, profile, rooms, chat, po, putInto}), findByCode, onCode, codeFrom, scanLink, reorderRows, explode, topLevel, bomProjects};
+window.__dims = {state: () => ({tab, stack, D, profile, rooms, chat, po, putInto}),
+  scanSim: seq => {                             // tests: feed [code|null, ms] reads; the index that's accepted, else -1
+    scanStream = {getTracks: () => []}; scanStart = seq.length ? seq[0][1] : 0; scanCand = null; scanCandReads = 0; scanDone = false;
+    let at = -1; for (let i = 0; i < seq.length && at < 0; i++) if (scanSeen(seq[i][0], seq[i][1], () => {})) at = i;
+    scanStream = null; scanDone = false; scanUi(''); return at; }, findByCode, onCode, codeFrom, scanLink, reorderRows, explode, topLevel, bomProjects};
 })();
 </script>
 </body>
