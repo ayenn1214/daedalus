@@ -69,6 +69,28 @@ def qr_url() -> str:
     return str(json_setting("labels/qr_url", "") or "").strip()
 
 
+def hosted_url() -> str:
+    """DIMS Mobile on GitHub Pages for this app's repo (docs/shop): https://<owner>.github.io/<repo>/shop/ —
+    reachable from any phone with internet once Pages is on for the repo (Settings ▸ Pages ▸ main /docs)."""
+    from .. import updater as U
+    repo = U.DEFAULT_REPO
+    try:
+        from PySide6.QtCore import QSettings
+        repo = QSettings("Daedalus", "Daedalus").value("update/repo") or repo
+    except Exception:  # noqa: BLE001
+        pass
+    owner, _, name = str(repo).partition("/")
+    return f"https://{owner.lower()}.github.io/{name}/shop/" if owner and name else ""
+
+
+def relink(labels: list[dict]):
+    """Rebuild the QR payload of labels made before the QR address changed."""
+    for lab in labels:
+        m = re.search(r"dims:(part|bin):([^&#?\s]+)", code_from(lab.get("qr", "")))
+        if m:
+            lab["qr"] = qr_payload(m.group(1), m.group(2))
+
+
 def set_qr_url(url: str):
     url = (url or "").strip()
     if url and not url.lower().startswith(("https://", "http://")):
@@ -174,7 +196,7 @@ def qr_payload(kind: str, rid: str, base: str | None = None) -> str:
     from urllib.parse import quote
     code = f"dims:{kind}:{rid}"
     base = qr_url() if base is None else base
-    return f"{base.split('#')[0]}#scan={quote(code, safe='')}" if base else code
+    return f"{base.split('#')[0]}#scan={quote(code, safe=':')}" if base else code   # plain colons: a smaller QR
 
 
 def code_from(text: str) -> str:

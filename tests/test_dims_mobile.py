@@ -324,7 +324,7 @@ def test_label_links_projects_and_bins(env, browser):
     ev = page.evaluate
     assert ev("window.__dims.codeFrom('https://x.ca/shop/#scan=dims%3Apart%3Abolt')") == "dims:part:bolt"
     assert ev("window.__dims.codeFrom('dims:bin:L1')") == "dims:bin:L1"
-    assert ev("window.__dims.scanLink('dims:part:bolt')") == ORIGIN + "/#scan=dims%3Apart%3Abolt"
+    assert ev("window.__dims.scanLink('dims:part:bolt')") == ORIGIN + "/#scan=dims:part:bolt"
     # a part label: which projects use it (inside the weldment's BOM: 4 per cart, 2 carts building) and its bin
     ev("window.__dims.onCode('" + ORIGIN + "/#scan=dims%3Apart%3Abolt')")
     page.wait_for_selector("text=Projects using it")

@@ -167,3 +167,15 @@ def test_pick_bins_to_print():
     d.pick_shown(False)
     assert "b2" not in {x["bin_id"] for x in d.chosen()}
     d.close()
+
+
+def test_qr_links_and_relink(monkeypatch):
+    from daedalus.links import labels as L
+    assert L.hosted_url().endswith(".github.io/daedalus/shop/")
+    monkeypatch.setattr(L, "qr_url", lambda: "")
+    lab = {"qr": L.qr_payload("bin", "q6184e2f549e")}
+    assert lab["qr"] == "dims:bin:q6184e2f549e"                       # no address: a plain code
+    monkeypatch.setattr(L, "qr_url", lambda: "https://x.github.io/daedalus/shop/")
+    L.relink([lab])
+    assert lab["qr"] == "https://x.github.io/daedalus/shop/#scan=dims:bin:q6184e2f549e"
+    assert L.code_from(lab["qr"]) == "dims:bin:q6184e2f549e"

@@ -602,8 +602,8 @@ def test_label_qr_links():
     from daedalus.links import labels as L
     assert L.qr_url() == "" and L.qr_payload("part", "p1") == "dims:part:p1"
     L.set_qr_url("https://ankur.github.io/daedalus/shop/")
-    assert L.qr_payload("part", "p1") == "https://ankur.github.io/daedalus/shop/#scan=dims%3Apart%3Ap1"
-    assert L.qr_payload("bin", "L1", base="https://10.0.0.5:8771/#old") == "https://10.0.0.5:8771/#scan=dims%3Abin%3AL1"
+    assert L.qr_payload("part", "p1") == "https://ankur.github.io/daedalus/shop/#scan=dims:part:p1"
+    assert L.qr_payload("bin", "L1", base="https://10.0.0.5:8771/#old") == "https://10.0.0.5:8771/#scan=dims:bin:L1"
     assert L.code_from(L.qr_payload("part", "p1")) == "dims:part:p1" and L.code_from("dims:bin:L1") == "dims:bin:L1"
     assert L.code_from("F-0001") == "F-0001"
     with pytest.raises(LinkError):

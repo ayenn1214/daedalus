@@ -4,7 +4,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel,
-                               QLineEdit, QListWidget, QMessageBox, QPushButton, QSpinBox, QVBoxLayout)
+                               QFrame, QLineEdit, QListWidget, QMessageBox, QPushButton, QSpinBox, QVBoxLayout)
 
 from ..links import LinkError
 from ..links import labels as L
@@ -154,10 +154,15 @@ class PrintersDialog(QDialog):
                            "reads it.")
         self.qr.editingFinished.connect(self._save_qr)
         here = QPushButton("This PC's DIMS Mobile")
-        here.setToolTip("The address DIMS Mobile is served at from this PC (Tools ▸ DIMS Mobile)")
+        here.setToolTip("The address DIMS Mobile is served at from this PC (Tools ▸ DIMS Mobile) — shop Wi-Fi only, "
+                        "and only while this PC is on")
         here.clicked.connect(self._this_pc)
+        web = QPushButton("Hosted (GitHub Pages)")
+        web.setToolTip(f"{L.hosted_url()} — any phone with internet; GitHub Pages has to be on for the repo")
+        web.clicked.connect(lambda: (self.qr.setText(L.hosted_url()), self._save_qr()))
         q.addWidget(self.qr, 1)
         q.addWidget(here)
+        q.addWidget(web)
         v.addLayout(q)
         self.fill()
 
@@ -173,6 +178,7 @@ class PrintersDialog(QDialog):
         srv = MS.get()
         url = srv.app_url() if srv is not None and srv.running() else f"https://{MS.lan_addresses()[0]}:{MS.HTTPS_PORT}/"
         self.qr.setText(url)
+        self._save_qr()
         self._save_qr()
 
     def fill(self):
@@ -225,6 +231,27 @@ class PrintLabelsDialog(QDialog):
         self.shown = 0                                # which label the single-label preview shows
         self.setWindowTitle(f"Print {len(labels)} label{'s' if len(labels) != 1 else ''}")
         v = QVBoxLayout(self)
+        if not L.qr_url():                            # QR codes would be plain codes: a phone camera can't open them
+            warn = QFrame()
+            warn.setStyleSheet("QFrame { background: #FFF4D6; border: 1px solid #E8C35A; border-radius: 6px; }"
+                               "QLabel { border: none; background: transparent; }")
+            wl = QVBoxLayout(warn)
+            t = QLabel("<b>These QR codes aren't links yet.</b> DIMS Mobile's own scanner reads them, but a phone "
+                       "camera won't open anything. Pick where the QR codes should open DIMS Mobile:")
+            t.setWordWrap(True)
+            wl.addWidget(t)
+            row = QHBoxLayout()
+            for text, url_fn, tip in (
+                    ("Hosted (GitHub Pages)", L.hosted_url,
+                     "Any phone with internet. GitHub Pages has to be on for the repo: Settings ▸ Pages ▸ main /docs"),
+                    ("This PC's DIMS Mobile", self._pc_url, "Shop Wi-Fi only, and only while this PC is on")):
+                b = QPushButton(text)
+                b.setToolTip(tip)
+                b.clicked.connect(lambda _=False, f=url_fn, w=warn: self._use_qr_url(f(), w))
+                row.addWidget(b)
+            row.addStretch(1)
+            wl.addLayout(row)
+            v.addWidget(warn)
         self.preview = QLabel()
         self.preview.setAlignment(Qt.AlignCenter)
         v.addWidget(self.preview)
@@ -321,6 +348,23 @@ class PrintLabelsDialog(QDialog):
 
     def sheet(self) -> str | None:
         return self.layout_.currentData()
+
+    # ---- QR address
+    @staticmethod
+    def _pc_url() -> str:
+        from ..inventory import mobile_server as MS
+        srv = MS.get()
+        return srv.app_url() if srv is not None and srv.running() else f"https://{MS.lan_addresses()[0]}:{MS.HTTPS_PORT}/"
+
+    def _use_qr_url(self, url: str, banner=None):
+        try:
+            L.set_qr_url(url)
+        except LinkError as e:
+            return QMessageBox.warning(self, "Labels", str(e))
+        L.relink(self.labels)
+        if banner is not None:
+            banner.hide()
+        self.show_preview()
 
     # ---- bin label borders and W bins
     def _loc(self, i: int):

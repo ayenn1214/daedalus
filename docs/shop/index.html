@@ -1064,7 +1064,7 @@ async function deleteRecord(coll, id) {        // soft delete with the version c
   throw new ApiError('It keeps changing on another device — try again', 409);
 }
 // a QR label is a link: any phone camera opens DIMS Mobile on that part or bin; the in-app scanner reads it too
-function scanLink(code) { return location.origin + location.pathname + '#scan=' + encodeURIComponent(code); }
+function scanLink(code) { return location.origin + location.pathname + '#scan=' + encodeURIComponent(code).replace(/%3A/gi, ':'); }
 function codeFrom(text) {
   let s = String(text || '').trim(); try { s = decodeURIComponent(s); } catch (e) {}
   const m = s.match(/dims:(part|bin):([^&#?\s]+)/i); return m ? `dims:${m[1].toLowerCase()}:${m[2]}` : s;
