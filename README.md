@@ -9,7 +9,7 @@
 with an AI engineer built in.
 </p>
 
-<p align="center"><b>v3.2.4</b> · Windows (also runs on Linux/macOS) · <a href="#version-history">Version history</a></p>
+<p align="center"><b>v3.2.5</b> · Windows (also runs on Linux/macOS) · <a href="#version-history">Version history</a></p>
 
 <p align="center">
 <a href="https://github.com/ayenn1214/daedalus/releases/latest"><img src="https://img.shields.io/github/v/release/ayenn1214/daedalus?label=download&color=0B3B36" alt="Latest release"></a>
@@ -171,6 +171,7 @@ SolidWorks code, icons, assets or trade dress are used — don't add any.
 
 | Version | Highlights |
 |---|---|
+| **3.2.5** | DIMS Mobile scanner: reads through fine stripes and texture (moiré) by also trying a softened picture, smaller square so the phone is held far enough to focus, message and Photo / Close buttons at the top where browser toolbars can't cover them |
 | **3.2.4** | DIMS Mobile scanner rebuilt for iPhone: reads only the square at full camera resolution (jsQR where Safari has no barcode reader, ZXing for vendor barcodes), readers bundled so it works on the shop Wi-Fi, continuous focus, Photo button reads a still from the phone's own camera · Scan shortcut (long-press the home-screen icon, or #scan) opens straight into the scanner · Bin labels warn when QR codes aren't links and set the DIMS Mobile address in one click (GitHub Pages or this PC); shorter QR links |
 | **3.2.3** | DIMS Mobile scanner: reads only the code inside the square (nearest its middle when several labels are in view), waits for the camera to settle and locks after a steady half-second read — yellow while holding, green and a buzz when it locks |
 | **3.2.2** | Bin labels: every inch part in blue (UNC, UNF and washers alike), metric in red · Pick which bins to print — Print ticks, filter by serial / rack / part, Tick / Untick shown, what's in each bin; Label button on each bin in Locations · Bin sections read B, M, F top to bottom on labels, Locations, binning list, bin pickers and DIMS Mobile |
