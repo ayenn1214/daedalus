@@ -482,6 +482,9 @@ def test_scanner_reads_the_label_in_the_square(tmp_path, browser):
     for lab, dy in zip(labs, (-235, 0, 235)):                 # the middle label's QR code at the picture's centre
         im = L.image(lab, dpi=210)
         p.drawImage(640 - im.width() // 2 - 153, 360 - im.height() // 2 - 48 + dy, im)
+    p.setPen(QColor(120, 120, 120, 150))                        # fine stripes, like a phone filming a screen (moiré)
+    for y in range(0, 720, 2):
+        p.drawLine(0, y, 1279, y)
     p.end()
     png, y4m = tmp_path / "frame.png", tmp_path / "cam.y4m"
     frame.save(str(png))

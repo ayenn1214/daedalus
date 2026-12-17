@@ -163,13 +163,14 @@ h2 { font-size: 12.5px; text-transform: uppercase; letter-spacing: .06em; color:
 .sheet { position: fixed; inset: 0; z-index: 30; background: rgb(0 0 0 / .45); display: flex; align-items: flex-end; justify-content: center; }
 .sheet .in { background: var(--bg); width: 100%; max-width: var(--col); max-height: 88vh; overflow: auto; border-radius: 16px 16px 0 0;
   padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 12px; }
-.scan { position: fixed; inset: 0; z-index: 35; background: #000; display: flex; flex-direction: column; }
+.scan { position: fixed; inset: 0; height: 100dvh; z-index: 35; background: #000; display: flex; flex-direction: column-reverse; }
 .scan video { flex: 1; width: 100%; object-fit: cover; }
-.scan .bar2 { display: flex; gap: 8px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px)); background: #000; color: #fff; align-items: center; }
-.scan .frame { position: absolute; left: 50%; top: 42%; width: min(62vw, 300px); aspect-ratio: 1; transform: translate(-50%, -50%); border: 3px solid rgb(255 255 255 / .85); border-radius: 14px; pointer-events: none; transition: border-color .15s, box-shadow .15s; }
+.scan .bar2 .btn { background: #fff; color: #111; border-color: #fff; display: inline-flex; align-items: center; cursor: pointer; }
+.scan .bar2 { display: flex; gap: 8px; padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 10px; background: #000; color: #fff; align-items: center; }
+.scan .frame { position: absolute; left: 50%; top: 50%; width: min(46vw, 210px); aspect-ratio: 1; transform: translate(-50%, -50%); border: 3px solid rgb(255 255 255 / .85); border-radius: 14px; pointer-events: none; transition: border-color .15s, box-shadow .15s; }
 .scan .frame.seen { border-color: #f2b632; box-shadow: 0 0 0 9999px rgb(0 0 0 / .25); }
 .scan .frame.lock { border-color: #3ccf6e; box-shadow: 0 0 0 9999px rgb(0 0 0 / .35); }
-.scan .hold { position: absolute; left: 50%; top: calc(42% + min(31vw, 150px) + 14px); transform: translateX(-50%); color: #fff; font-weight: 600; text-shadow: 0 1px 3px #000; pointer-events: none; white-space: nowrap; }
+.scan .hold { position: absolute; left: 50%; top: calc(50% + min(23vw, 105px) + 14px); transform: translateX(-50%); color: #fff; font-weight: 600; text-shadow: 0 1px 3px #000; pointer-events: none; white-space: nowrap; }
 .signin { max-width: 420px; margin: 8vh auto 0; display: flex; flex-direction: column; gap: 12px; }
 .signin input { border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); padding: 12px; font-size: 16px; }
 .signin .err { color: var(--bad); font-weight: 600; }
@@ -1275,11 +1276,35 @@ function cropSquare(video) {
   scanCanvas.getContext('2d', {willReadFrequently: true}).drawImage(video, sx, sy, sw, sh, 0, 0, W, H);
   return scanCanvas;
 }
-async function readCanvas(c, barcodes = true) {
+function smooth(d, w, h, r) {            // box blur of radius r, twice (≈ gaussian), to gray, in place: takes out the
+                                         // fine stripes a phone sees on a screen or a textured label (moiré)
+  const g = new Float32Array(w * h), t = new Float32Array(w * h);
+  for (let i = 0, j = 0; i < g.length; i++, j += 4) g[i] = d[j] * 0.299 + d[j + 1] * 0.587 + d[j + 2] * 0.114;
+  for (let pass = 0; pass < 2; pass++) {
+    for (let y = 0; y < h; y++) { let s = 0, row = y * w;
+      for (let x = -r; x <= r; x++) s += g[row + Math.min(w - 1, Math.max(0, x))];
+      for (let x = 0; x < w; x++) { t[row + x] = s / (2 * r + 1);
+        s += g[row + Math.min(w - 1, x + r + 1)] - g[row + Math.max(0, x - r)]; } }
+    for (let x = 0; x < w; x++) { let s = 0;
+      for (let y = -r; y <= r; y++) s += t[Math.min(h - 1, Math.max(0, y)) * w + x];
+      for (let y = 0; y < h; y++) { g[y * w + x] = s / (2 * r + 1);
+        s += t[Math.min(h - 1, y + r + 1) * w + x] - t[Math.max(0, y - r) * w + x]; } }
+  }
+  for (let i = 0, j = 0; i < g.length; i++, j += 4) { d[j] = d[j + 1] = d[j + 2] = g[i]; }
+  return d;
+}
+
+const SMOOTH_PASSES = [1, 0, 2];                // live: one pass a tick, smoothed first (a photo tries them all)
+async function readCanvas(c, barcodes = true, passes = null) {
   if (scanDet) { try { const r = await scanDet.detect(c); if (r && r.length) return r[0].rawValue; } catch (e) {} }
   else if (window.jsQR) {
-    const img = c.getContext('2d', {willReadFrequently: true}).getImageData(0, 0, c.width, c.height);
-    const q = window.jsQR(img.data, c.width, c.height, {inversionAttempts: 'attemptBoth'}); if (q && q.data) return q.data;
+    const ctx = c.getContext('2d', {willReadFrequently: true});
+    for (const r of passes || [SMOOTH_PASSES[scanTicks % SMOOTH_PASSES.length]]) {
+      const img = ctx.getImageData(0, 0, c.width, c.height);
+      if (r) smooth(img.data, c.width, c.height, r);
+      const q = window.jsQR(img.data, c.width, c.height, {inversionAttempts: passes ? 'attemptBoth' : 'dontInvert'});
+      if (q && q.data) return q.data;
+    }
   }
   if (barcodes && window.ZXing) try {                 // vendor barcodes (and QR codes the others missed)
     zxReader = zxReader || new window.ZXing.MultiFormatReader();
@@ -1291,7 +1316,7 @@ async function readCanvas(c, barcodes = true) {
 async function startScan() {
   const box = document.getElementById('scan'), video = document.getElementById('video'), msg = document.getElementById('scanmsg');
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('This browser can\'t use the camera'); return; }
-  box.hidden = false; msg.textContent = 'Put one label\'s code inside the square and hold still';
+  box.hidden = false; msg.textContent = 'Hold the phone a hand\'s width away, one label\'s code in the square';
   scanReset();
   try { scanStream = await navigator.mediaDevices.getUserMedia({audio: false,
           video: {facingMode: {ideal: 'environment'}, width: {ideal: 1920}, height: {ideal: 1080}}}); }
@@ -1322,11 +1347,11 @@ async function scanPhoto(file) {                       // the iPhone's own camer
     c.getContext('2d', {willReadFrequently: true}).drawImage(img, 0, 0, c.width, c.height);
     URL.revokeObjectURL(img.src);
     if (!window.ZXing) await loadLib(SCAN_LIBS.zxing).catch(() => {});
-    const text = await readCanvas(c, true);
+    const text = await readCanvas(c, true, [0, 1, 2, 3]);
     if (text) { (window.__scanAccept || onCode)(text); return; }
     toast('No code found — fill the photo with one label\'s QR code');
   } catch (e) { toast('Couldn\'t read the photo'); }
-  if (msg) msg.textContent = 'Put one label\'s code inside the square and hold still';
+  if (msg) msg.textContent = 'Hold the phone a hand\'s width away, one label\'s code in the square';
 }
 // A code is taken only after the camera has settled and when the same code reads steadily for about half a second.
 // Bins sit side by side, so the first code the camera glimpses is often the neighbour's.
